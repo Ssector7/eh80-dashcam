@@ -61,6 +61,13 @@ impl From<Error> for ApiError {
                     .into(),
                 retry_after_secs: Some(5),
             },
+            Error::Throttled { retry_after } => Self {
+                status: StatusCode::SERVICE_UNAVAILABLE,
+                code: "rate_limited",
+                message: "limite de consultas atingido, tente de novo em instantes".into(),
+                // arredonda para cima e nunca devolve 0
+                retry_after_secs: Some(retry_after.as_secs().saturating_add(1)),
+            },
             Error::PlatformTimeout(_) => Self::new(
                 StatusCode::GATEWAY_TIMEOUT,
                 "platform_timeout",

@@ -19,6 +19,12 @@ pub enum Error {
     #[error("limite de requisições excedido (503): {0}")]
     RateLimited(String),
 
+    /// O próprio servidor segurou a chamada para não estourar o limite da
+    /// plataforma (por exemplo, 5 por minuto nos alertas). Vale tentar de novo
+    /// depois de `retry_after`.
+    #[error("limite local de chamadas à plataforma, tente em {retry_after:?}")]
+    Throttled { retry_after: std::time::Duration },
+
     /// Código 505: a plataforma demorou demais para responder.
     #[error("timeout da plataforma (505): {0}")]
     PlatformTimeout(String),

@@ -7,6 +7,7 @@
 //! - `provider`: implementa [`crate::domain::CameraProvider`].
 
 mod access;
+mod alarms;
 mod commands;
 mod devices;
 mod monitor;
@@ -15,6 +16,7 @@ mod serde_util;
 mod video;
 
 use std::fmt;
+use std::sync::Arc;
 use std::time::Duration;
 
 use reqwest::header::{HeaderMap, HeaderValue};
@@ -25,6 +27,7 @@ use serde::de::DeserializeOwned;
 use crate::{Error, Result};
 
 pub use access::BsjDeviceAccess;
+pub use alarms::*;
 pub use commands::*;
 pub use devices::*;
 pub use monitor::*;
@@ -67,6 +70,8 @@ pub struct BsjClient {
     http: reqwest::Client,
     base_url: String,
     retry: RetryPolicy,
+    /// Limitador, cache e tipos de alarme. Compartilhado entre os clones.
+    alarms: Arc<alarms::AlarmGate>,
 }
 
 impl fmt::Debug for BsjClient {
@@ -127,7 +132,14 @@ impl BsjClient {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
             retry,
+            alarms: Arc::new(alarms::AlarmGate::new(AlarmLimits::default())),
         })
+    }
+
+    /// Troca os limites de chamadas dos alertas (o padrão segue a plataforma).
+    pub fn with_alarm_limits(mut self, limits: AlarmLimits) -> Self {
+        self.alarms = Arc::new(alarms::AlarmGate::new(limits));
+        self
     }
 
     fn request(&self, method: Method, path: &str) -> RequestBuilder {
@@ -139,7 +151,7 @@ impl BsjClient {
     async fn execute<T: DeserializeOwned>(
         &self,
         build: impl Fn() -> RequestBuilder,
-    ) -> Result<Option<T>> {
+    ) -> Result<(Option<T>, Option<i64>)> {
         let mut attempt = 0;
         loop {
             let resp = build().send().await?;
@@ -177,6 +189,7 @@ impl BsjClient {
     ) -> Result<T> {
         self.execute(|| self.request(Method::GET, path).query(query))
             .await?
+            .0
             .ok_or(Error::EmptyData)
     }
 
@@ -188,15 +201,29 @@ impl BsjClient {
     ) -> Result<T> {
         self.execute(|| self.request(Method::POST, path).json(body))
             .await?
+            .0
             .ok_or(Error::EmptyData)
+    }
+
+    /// POST de uma lista paginada: devolve os itens e o `total` do envelope.
+    /// `data` ausente ou nulo conta como lista vazia.
+    pub async fn post_list<T: DeserializeOwned, B: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &B,
+    ) -> Result<(Vec<T>, Option<i64>)> {
+        let (data, total) = self
+            .execute::<Vec<T>>(|| self.request(Method::POST, path).json(body))
+            .await?;
+        Ok((data.unwrap_or_default(), total))
     }
 }
 
 /// Converte o código do envelope em `Result`.
-fn into_result<T>(body: ApiResponse<T>) -> Result<Option<T>> {
+fn into_result<T>(body: ApiResponse<T>) -> Result<(Option<T>, Option<i64>)> {
     let msg = body.msg.unwrap_or_default();
     match body.code {
-        200 => Ok(body.data),
+        200 => Ok((body.data, body.total)),
         400 => Err(Error::BadRequest(msg)),
         401 => Err(Error::Unauthorized(msg)),
         503 => Err(Error::RateLimited(msg)),

@@ -55,6 +55,8 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 | POST | `/api/v1/devices/{id}/commands` | Envia comando. Devolve 202 e `{ "command_id" }` |
 | GET | `/api/v1/devices/{id}/commands/{command_id}` | Resultado: `pending`, `succeeded` ou `failed` |
 | GET | `/api/v1/devices/{id}/video` | Token temporário de vídeo (5 minutos) |
+| GET | `/api/v1/devices/{id}/alarms` | Alertas de uma câmera (intervalo e paginação) |
+| GET | `/api/v1/alarms` | Alertas de todas as câmeras do usuário |
 
 ### Comandos
 
@@ -64,6 +66,57 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 ```
 
 `channel` vai de 0 a 16 (padrão 1) e `resolution` de 1 a 8 (padrão 1). Para vídeo com a câmera dormindo (AOV), envie `wake` antes.
+
+## Alertas
+
+Alarmes comuns (excesso de velocidade, bateria etc.) e eventos de IA (ADAS, DMS, BSD, com foto ou vídeo), vindos de `getAlarmInfo` e `recentlyAdasList` da BSJ. As duas rotas exigem token. `/devices/{id}/alarms` responde 404 para câmera sem acesso; `/alarms` só consulta as câmeras do usuário e devolve lista vazia, sem chamar a plataforma, se ele não tem nenhuma.
+
+| Parâmetro | Padrão | Função |
+|---|---|---|
+| `from`, `to` | últimas 24 h até o início do minuto atual | Intervalo, em RFC 3339 (`2026-12-12T00:00:00Z`). `from` antes de `to`, no máximo 31 dias |
+| `source` | `all` | `general` (alarmes comuns), `ai` (eventos de IA) ou `all` |
+| `page` | 1 | De 1 a 10000 |
+| `page_size` | 50 | De 1 a 100. Vale **por origem**: com `source=all` uma página pode trazer até o dobro |
+
+Valor inválido responde 400. A resposta ordena do mais recente para o mais antigo dentro da página:
+
+```json
+{
+  "items": [{
+    "id": "1717013641667051520",
+    "device_id": "01234567890",
+    "device_name": "cam",
+    "source": "ai",
+    "kind_id": 207,
+    "kind": "Road Departure",
+    "time": "2026-12-11T23:00:00+00:00",
+    "ended_at": null,
+    "duration": "0s",
+    "coordinates": { "latitude": -23.55, "longitude": -46.63 },
+    "speed_kmh": 47.0,
+    "heading_deg": null,
+    "image_url": "/img/a.jpg",
+    "video_url": null
+  }],
+  "page": 1,
+  "page_size": 50,
+  "total": 1
+}
+```
+
+- `total` soma as origens consultadas. `time` é `null` quando a plataforma não dá uma hora legível, e `coordinates` é `null` sem posição (0,0 conta como sem posição). `image_url` e `video_url` são os caminhos que a plataforma informa, sem alteração (não confirmados com dados reais). `kind` vem em inglês.
+- A BSJ **não informa nível de gravidade** nesses endpoints, então não há campo `level`.
+- Alarmes ainda ativos (sem fim) não vêm de `getAlarmInfo`. Veja #15.
+- A hora dos alarmes comuns depende de um fuso abreviado e ambíguo (#14).
+
+### Limite de chamadas à BSJ
+
+`getAlarmInfo` e `recentlyAdasList` aceitam 5 chamadas por minuto cada, **para a chave inteira**, ou seja, todos os usuários do app dividem esse orçamento. O servidor se protege assim (`AlarmLimits`, `src/bsj/alarms.rs`):
+
+- **Cache de 30 s** por consulta idêntica (mesmas câmeras, tipos, intervalo e página). Só respostas de sucesso entram. A lista de tipos de alarme (`getAlarmType`) fica em cache por 1 hora.
+- **Contador local** por endpoint: no máximo 5 chamadas em 60 s. Ao esgotar, o servidor não chama a plataforma e responde `503` com `Retry-After` (segundos até liberar uma vaga) e `{ "error": { "code": "rate_limited" } }`. O `503` da própria plataforma tem o mesmo formato, com `Retry-After: 5`.
+- Cada pedido de `source=all` gasta uma chamada em cada endpoint. O app deve consultar com pouca frequência e reaproveitar `from` e `to` (o padrão já é arredondado ao minuto, para cair no cache).
+- Um usuário pode gastar o orçamento dos outros (#16).
 
 ## Segurança
 
@@ -80,3 +133,5 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 - Tokens não podem ser revogados antes de expirar. Use `exp` curto.
 - **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
 - O campo `fix` aparece como `"unknown"` para `posState = 5` (#10).
+- **Alertas:** validados contra a plataforma real só no caso vazio (a câmera está offline, sem chip): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.
+- O estado do cache e do contador de alertas fica na memória do processo: reiniciar o servidor zera os dois.

@@ -3,7 +3,7 @@
 
 use serde::Serialize;
 
-use crate::domain::{CommandStatus, DeviceSnapshot, DeviceStatus, PositionFix};
+use crate::domain::{Alarm, AlarmSource, CommandStatus, DeviceSnapshot, DeviceStatus, PositionFix};
 
 #[derive(Debug, Serialize)]
 pub struct DeviceDto {
@@ -59,6 +59,62 @@ impl From<DeviceSnapshot> for DeviceDto {
             signal_quality: s.signal_quality,
         }
     }
+}
+
+#[derive(Debug, Serialize)]
+pub struct AlarmDto {
+    pub id: Option<String>,
+    pub device_id: String,
+    pub device_name: String,
+    /// `general` ou `ai`.
+    pub source: &'static str,
+    pub kind_id: Option<i64>,
+    pub kind: String,
+    /// RFC 3339, em UTC.
+    pub time: Option<String>,
+    pub ended_at: Option<String>,
+    pub duration: Option<String>,
+    pub coordinates: Option<CoordinatesDto>,
+    pub speed_kmh: Option<f64>,
+    pub heading_deg: Option<f64>,
+    pub image_url: Option<String>,
+    pub video_url: Option<String>,
+}
+
+impl From<Alarm> for AlarmDto {
+    fn from(a: Alarm) -> Self {
+        Self {
+            id: a.id,
+            device_id: a.device_id.0,
+            device_name: a.device_name,
+            source: match a.source {
+                AlarmSource::General => "general",
+                AlarmSource::Ai => "ai",
+            },
+            kind_id: a.kind_id,
+            kind: a.kind,
+            time: a.time.map(|t| t.to_rfc3339()),
+            ended_at: a.ended_at.map(|t| t.to_rfc3339()),
+            duration: a.duration,
+            coordinates: a.coordinates.map(|c| CoordinatesDto {
+                latitude: c.latitude,
+                longitude: c.longitude,
+            }),
+            speed_kmh: a.speed_kmh,
+            heading_deg: a.heading_deg,
+            image_url: a.image_url,
+            video_url: a.video_url,
+        }
+    }
+}
+
+/// Página de alertas.
+#[derive(Debug, Serialize)]
+pub struct AlarmPageDto {
+    pub items: Vec<AlarmDto>,
+    pub page: u32,
+    pub page_size: u32,
+    pub total: Option<u64>,
 }
 
 #[derive(Debug, Serialize)]

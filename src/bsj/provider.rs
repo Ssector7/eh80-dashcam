@@ -5,10 +5,11 @@ use std::time::Duration;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use serde_json::Value;
 
-use super::{BsjClient, CommandDispatch, RealTimeDevice};
+use super::alarms::{meaningful, parse_alarm_time, parse_lon_lat, valid_position};
+use super::{AiEvent, AlarmRequest, BsjClient, CommandDispatch, GeneralAlarm, RealTimeDevice};
 use crate::domain::{
-    CameraProvider, Command, CommandId, CommandStatus, Coordinates, DeviceId, DeviceSnapshot,
-    DeviceStatus, PositionFix, VideoAccess,
+    Alarm, AlarmPage, AlarmQuery, AlarmSource, CameraProvider, Command, CommandId, CommandStatus,
+    Coordinates, DeviceId, DeviceSnapshot, DeviceStatus, PositionFix, VideoAccess,
 };
 use crate::{Error, Result};
 
@@ -56,6 +57,59 @@ impl CameraProvider for BsjClient {
             valid_for: VIDEO_TOKEN_VALIDITY,
         })
     }
+
+    async fn alarms(&self, devices: &[DeviceId], query: &AlarmQuery) -> Result<AlarmPage> {
+        let device_ids: Vec<&str> = devices.iter().map(DeviceId::as_str).collect();
+        let types = self.alarm_types().await?;
+        let ids_of = |kinds: &[i64]| -> Vec<i64> {
+            types
+                .iter()
+                .filter(|t| t.kind.is_some_and(|k| kinds.contains(&k)))
+                .map(|t| t.id)
+                .collect()
+        };
+        // Tipos 1 (vídeo) e 3 (geral) vêm em `getAlarmInfo`; 2, 4 e 5 (ADAS, DMS, BSD), nos eventos de IA.
+        let general_ids = ids_of(&[1, 3]);
+        let ai_ids = ids_of(&[2, 4, 5]);
+        let request = |alarm_ids| alarm_request(&device_ids, alarm_ids, query);
+
+        let want_general = query.source != Some(AlarmSource::Ai) && !general_ids.is_empty();
+        let want_ai = query.source != Some(AlarmSource::General) && !ai_ids.is_empty();
+        let (general, ai) = tokio::join!(
+            async {
+                if want_general {
+                    self.alarm_info(&request(&general_ids)).await.map(Some)
+                } else {
+                    Ok(None)
+                }
+            },
+            async {
+                if want_ai {
+                    self.ai_events(&request(&ai_ids)).await.map(Some)
+                } else {
+                    Ok(None)
+                }
+            }
+        );
+        let (general, ai) = (general?, ai?);
+
+        let mut items = Vec::new();
+        let mut total = 0_i64;
+        if let Some(list) = general {
+            total += list.total.unwrap_or(list.items.len() as i64);
+            items.extend(list.items.into_iter().map(general_alarm_from));
+        }
+        if let Some(list) = ai {
+            total += list.total.unwrap_or(list.items.len() as i64);
+            items.extend(list.items.into_iter().map(ai_event_from));
+        }
+        // Mais recentes primeiro; sem hora legível vai para o fim.
+        items.sort_by_key(|a| std::cmp::Reverse(a.time));
+        Ok(AlarmPage {
+            items,
+            total: u64::try_from(total).ok(),
+        })
+    }
 }
 
 fn snapshot_from(d: RealTimeDevice) -> DeviceSnapshot {
@@ -98,6 +152,73 @@ fn snapshot_from(d: RealTimeDevice) -> DeviceSnapshot {
         device_time: d.dev_time.as_deref().and_then(parse_platform_time),
         signal_quality: d.gsm_sin_mode,
     }
+}
+
+fn alarm_request<'a>(
+    device_ids: &'a [&'a str],
+    alarm_ids: &'a [i64],
+    query: &AlarmQuery,
+) -> AlarmRequest<'a> {
+    AlarmRequest {
+        device_ids,
+        alarm_ids,
+        from: query.from,
+        to: query.to,
+        page: query.page,
+        page_size: query.page_size,
+    }
+}
+
+fn general_alarm_from(a: GeneralAlarm) -> Alarm {
+    let position = a.lon_and_lat.as_deref().and_then(parse_lon_lat);
+    Alarm {
+        id: None,
+        device_id: DeviceId(a.device_id.unwrap_or_default()),
+        device_name: a.device_name.unwrap_or_default(),
+        source: AlarmSource::General,
+        kind_id: None,
+        kind: a.alarm_type.unwrap_or_else(|| "unknown".into()),
+        time: meaningful(a.start_time.as_deref()).and_then(parse_alarm_time),
+        ended_at: meaningful(a.end_time.as_deref()).and_then(parse_alarm_time),
+        duration: meaningful(a.time_of_duration.as_deref()).map(str::to_owned),
+        coordinates: position.map(|(latitude, longitude)| Coordinates {
+            latitude,
+            longitude,
+        }),
+        speed_kmh: number(a.speed.as_deref()),
+        heading_deg: number(a.direction.as_deref()),
+        image_url: None,
+        video_url: None,
+    }
+}
+
+fn ai_event_from(e: AiEvent) -> Alarm {
+    let position = number(e.lat.as_deref())
+        .zip(number(e.lon.as_deref()))
+        .and_then(|(lat, lon)| valid_position(lat, lon));
+    Alarm {
+        id: e.alarm_id,
+        device_id: DeviceId(e.device_id.unwrap_or_default()),
+        device_name: e.device_name.unwrap_or_default(),
+        source: AlarmSource::Ai,
+        kind_id: e.alarm_type.as_deref().and_then(|t| t.trim().parse().ok()),
+        kind: e.alarm_name.unwrap_or_else(|| "unknown".into()),
+        time: meaningful(e.alarm_time.as_deref()).and_then(parse_alarm_time),
+        ended_at: None,
+        duration: meaningful(e.duration.as_deref()).map(str::to_owned),
+        coordinates: position.map(|(latitude, longitude)| Coordinates {
+            latitude,
+            longitude,
+        }),
+        speed_kmh: number(e.speed.as_deref()),
+        heading_deg: None,
+        image_url: meaningful(e.image_path.as_deref()).map(str::to_owned),
+        video_url: meaningful(e.avi_path.as_deref()).map(str::to_owned),
+    }
+}
+
+fn number(s: Option<&str>) -> Option<f64> {
+    meaningful(s)?.parse().ok().filter(|n: &f64| n.is_finite())
 }
 
 /// A plataforma usa `yyyy-MM-dd HH:mm:ss` em UTC.

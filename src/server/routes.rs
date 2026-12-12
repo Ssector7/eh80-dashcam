@@ -1,18 +1,19 @@
 //! Rotas HTTP de leitura e acesso às câmeras. Tudo em `/api/v1` exige
 //! `Authorization: Bearer <token>` emitido pela aplicação original.
 
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use chrono::{DateTime, Duration, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 
 use super::access::is_valid_device_id;
-use super::dto::{CommandStatusDto, DeviceDto};
+use super::dto::{AlarmDto, AlarmPageDto, CommandStatusDto, DeviceDto};
 use super::error::ApiError;
 use super::identity::AuthUser;
 use super::state::AppState;
-use crate::domain::{CameraProvider, Command, CommandId, DeviceId};
+use crate::domain::{AlarmQuery, AlarmSource, CameraProvider, Command, CommandId, DeviceId};
 
 pub fn router<P: CameraProvider + 'static>() -> Router<AppState<P>> {
     Router::new()
@@ -21,6 +22,8 @@ pub fn router<P: CameraProvider + 'static>() -> Router<AppState<P>> {
         .route("/api/v1/devices/{id}", get(get_device::<P>))
         .route("/api/v1/devices/{id}/commands", post(send_command::<P>))
         .route("/api/v1/devices/{id}/video", get(video_access::<P>))
+        .route("/api/v1/devices/{id}/alarms", get(device_alarms::<P>))
+        .route("/api/v1/alarms", get(all_alarms::<P>))
         .route(
             "/api/v1/devices/{id}/commands/{command_id}",
             get(command_status::<P>),
@@ -192,4 +195,153 @@ async fn video_access<P: CameraProvider + 'static>(
         token: access.token,
         expires_in_secs: access.valid_for.as_secs(),
     }))
+}
+
+// ---- Alertas ----
+
+/// Janela padrão quando o app não manda `from`.
+const DEFAULT_ALARM_WINDOW: Duration = Duration::hours(24);
+/// Maior intervalo aceito numa consulta de alertas.
+const MAX_ALARM_RANGE: Duration = Duration::days(31);
+const DEFAULT_PAGE_SIZE: u32 = 50;
+const MAX_PAGE_SIZE: u32 = 100;
+/// Teto da página, para não repassar `pageNumber` absurdo à plataforma.
+const MAX_PAGE: u32 = 10_000;
+
+/// Parâmetros como texto: um valor inválido vira 400 no formato da API, em vez
+/// da rejeição padrão do axum.
+#[derive(Deserialize)]
+struct AlarmParams {
+    from: Option<String>,
+    to: Option<String>,
+    source: Option<String>,
+    page: Option<String>,
+    page_size: Option<String>,
+}
+
+impl AlarmParams {
+    fn into_query(self) -> Result<AlarmQuery, ApiError> {
+        let to = match self.to {
+            Some(s) => parse_time("to", &s)?,
+            // Sem segundos: pedidos repetidos no mesmo minuto repetem a consulta
+            // e caem no cache, que protege o limite da plataforma.
+            None => Utc::now()
+                .with_second(0)
+                .and_then(|t| t.with_nanosecond(0))
+                .unwrap_or_else(Utc::now),
+        };
+        let from = match self.from {
+            Some(s) => parse_time("from", &s)?,
+            None => to - DEFAULT_ALARM_WINDOW,
+        };
+        if from >= to {
+            return Err(ApiError::bad_request("from deve ser anterior a to"));
+        }
+        if to - from > MAX_ALARM_RANGE {
+            return Err(ApiError::bad_request(
+                "o intervalo pode ter no máximo 31 dias",
+            ));
+        }
+        let source = match self.source.as_deref() {
+            None | Some("all") => None,
+            Some("general") => Some(AlarmSource::General),
+            Some("ai") => Some(AlarmSource::Ai),
+            Some(_) => {
+                return Err(ApiError::bad_request("source deve ser all, general ou ai"));
+            }
+        };
+        let page = parse_number("page", self.page, 1, 1..=MAX_PAGE)?;
+        let page_size = parse_number(
+            "page_size",
+            self.page_size,
+            DEFAULT_PAGE_SIZE,
+            1..=MAX_PAGE_SIZE,
+        )?;
+        Ok(AlarmQuery {
+            from,
+            to,
+            source,
+            page,
+            page_size,
+        })
+    }
+}
+
+fn parse_time(name: &str, value: &str) -> Result<DateTime<Utc>, ApiError> {
+    DateTime::parse_from_rfc3339(value)
+        .map(|t| t.with_timezone(&Utc))
+        .map_err(|_| ApiError::bad_request(format!("{name} deve estar em RFC 3339")))
+}
+
+fn parse_number(
+    name: &str,
+    value: Option<String>,
+    default: u32,
+    range: std::ops::RangeInclusive<u32>,
+) -> Result<u32, ApiError> {
+    let Some(value) = value else {
+        return Ok(default);
+    };
+    value
+        .parse::<u32>()
+        .ok()
+        .filter(|n| range.contains(n))
+        .ok_or_else(|| {
+            ApiError::bad_request(format!(
+                "{name} deve ser de {} a {}",
+                range.start(),
+                range.end()
+            ))
+        })
+}
+
+async fn alarm_page<P: CameraProvider + 'static>(
+    state: &AppState<P>,
+    devices: &[DeviceId],
+    query: AlarmQuery,
+) -> Result<Json<AlarmPageDto>, ApiError> {
+    let (page, page_size) = (query.page, query.page_size);
+    // Sem câmeras não há o que perguntar à plataforma.
+    let result = if devices.is_empty() {
+        crate::domain::AlarmPage {
+            items: Vec::new(),
+            total: Some(0),
+        }
+    } else {
+        state.provider.alarms(devices, &query).await?
+    };
+    Ok(Json(AlarmPageDto {
+        items: result.items.into_iter().map(AlarmDto::from).collect(),
+        page,
+        page_size,
+        total: result.total,
+    }))
+}
+
+async fn device_alarms<P: CameraProvider + 'static>(
+    State(state): State<AppState<P>>,
+    user: AuthUser,
+    Path(id): Path<String>,
+    Query(params): Query<AlarmParams>,
+) -> Result<Json<AlarmPageDto>, ApiError> {
+    let device = require_device(&state, &user, &id).await?;
+    let query = params.into_query()?;
+    alarm_page(&state, std::slice::from_ref(&device), query).await
+}
+
+async fn all_alarms<P: CameraProvider + 'static>(
+    State(state): State<AppState<P>>,
+    user: AuthUser,
+    Query(params): Query<AlarmParams>,
+) -> Result<Json<AlarmPageDto>, ApiError> {
+    let query = params.into_query()?;
+    let devices: Vec<DeviceId> = state
+        .access
+        .devices_for(&user.id)
+        .await?
+        .iter()
+        .cloned()
+        .map(DeviceId)
+        .collect();
+    alarm_page(&state, &devices, query).await
 }

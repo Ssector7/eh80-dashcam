@@ -7,8 +7,8 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use eh80_camera::domain::{
-    CameraProvider, Command, CommandId, CommandStatus, Coordinates, DeviceId, DeviceSnapshot,
-    DeviceStatus, PositionFix, VideoAccess,
+    Alarm, AlarmPage, AlarmQuery, AlarmSource, CameraProvider, Command, CommandId, CommandStatus,
+    Coordinates, DeviceId, DeviceSnapshot, DeviceStatus, PositionFix, VideoAccess,
 };
 use eh80_camera::server::access::{BoxFuture, DeviceAccess};
 use eh80_camera::server::config::AuthConfig;
@@ -27,7 +27,8 @@ const SECRET: &str = "segredo-de-teste-com-mais-de-32-caracteres";
 struct FakeProvider {
     requested: Mutex<Vec<Vec<String>>>,
     commands: Mutex<Vec<(String, Command)>>,
-    /// 0 = normal, 1 = limite de requisições, 2 = chave inválida.
+    alarm_requests: Mutex<Vec<(Vec<String>, AlarmQuery)>>,
+    /// 0 = normal, 1 = limite da plataforma, 2 = chave inválida, 3 = limite local.
     failure: AtomicU8,
 }
 
@@ -35,6 +36,9 @@ impl FakeProvider {
     fn check(&self) -> Result<()> {
         match self.failure.load(Ordering::SeqCst) {
             1 => Err(Error::RateLimited("too frequently".into())),
+            3 => Err(Error::Throttled {
+                retry_after: Duration::from_secs(42),
+            }),
             2 => Err(Error::InvalidKey("segredo-interno-da-plataforma".into())),
             _ => Ok(()),
         }
@@ -90,6 +94,40 @@ impl CameraProvider for FakeProvider {
         Ok(VideoAccess {
             token: "t0k3n".into(),
             valid_for: Duration::from_secs(300),
+        })
+    }
+
+    async fn alarms(&self, devices: &[DeviceId], query: &AlarmQuery) -> Result<AlarmPage> {
+        self.check()?;
+        self.alarm_requests
+            .lock()
+            .unwrap()
+            .push((devices.iter().map(|d| d.0.clone()).collect(), query.clone()));
+        let items: Vec<Alarm> = devices
+            .iter()
+            .map(|d| Alarm {
+                id: Some(format!("a-{}", d.0)),
+                device_id: d.clone(),
+                device_name: format!("cam-{}", d.0),
+                source: AlarmSource::Ai,
+                kind_id: Some(207),
+                kind: "Road Departure".into(),
+                time: Some(query.to),
+                ended_at: None,
+                duration: Some("0s".into()),
+                coordinates: Some(Coordinates {
+                    latitude: -23.55,
+                    longitude: -46.63,
+                }),
+                speed_kmh: Some(47.0),
+                heading_deg: None,
+                image_url: None,
+                video_url: None,
+            })
+            .collect();
+        Ok(AlarmPage {
+            total: Some(items.len() as u64),
+            items,
         })
     }
 }
@@ -556,4 +594,190 @@ async fn erro_de_chave_nao_vaza_detalhes_ao_cliente() {
     let (status, _, body) = app.call(get("/api/v1/devices/111", Some(&token))).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(!body.to_string().contains("segredo-interno"), "{body}");
+}
+
+// ---- Alertas ----
+
+const NOW: &str = "2026-12-12T12:00:00Z";
+
+#[tokio::test]
+async fn alertas_de_uma_camera_traduzem_o_alarme_para_json() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    let (status, _, body) = app
+        .call(get(
+            &format!("/api/v1/devices/111/alarms?to={NOW}"),
+            Some(&token),
+        ))
+        .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["page"], 1);
+    assert_eq!(body["page_size"], 50);
+    assert_eq!(body["total"], 1);
+    let a = &body["items"][0];
+    assert_eq!(a["device_id"], "111");
+    assert_eq!(a["source"], "ai");
+    assert_eq!(a["kind"], "Road Departure");
+    assert_eq!(a["kind_id"], 207);
+    assert_eq!(a["time"], "2026-12-12T12:00:00+00:00");
+    assert_eq!(a["coordinates"]["latitude"], -23.55);
+}
+
+#[tokio::test]
+async fn alertas_usam_24h_e_pagina_padrao_sem_filtros() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    let (status, ..) = app
+        .call(get("/api/v1/devices/111/alarms", Some(&token)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+    let (_, q) = app.state.provider.alarm_requests.lock().unwrap()[0].clone();
+    assert_eq!((q.to - q.from).num_hours(), 24);
+    assert_eq!((q.page, q.page_size, q.source), (1, 50, None));
+}
+
+#[tokio::test]
+async fn alertas_repassam_intervalo_origem_e_paginacao() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    let uri = "/api/v1/devices/111/alarms?from=2026-12-10T00:00:00-03:00&to=2026-12-11T00:00:00Z\
+               &source=general&page=3&page_size=20";
+    let (status, ..) = app.call(get(uri, Some(&token))).await;
+    assert_eq!(status, StatusCode::OK);
+    let (devices, q) = app.state.provider.alarm_requests.lock().unwrap()[0].clone();
+    assert_eq!(devices, ["111"]);
+    assert_eq!(q.from.to_rfc3339(), "2026-12-10T03:00:00+00:00");
+    assert_eq!(q.to.to_rfc3339(), "2026-12-11T00:00:00+00:00");
+    assert_eq!(q.source, Some(AlarmSource::General));
+    assert_eq!((q.page, q.page_size), (3, 20));
+}
+
+#[tokio::test]
+async fn alertas_recusam_parametros_invalidos_sem_chamar_a_plataforma() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    for query in [
+        "from=ontem",
+        "to=2026-12-12",
+        "from=2026-12-12T00:00:00Z&to=2026-12-11T00:00:00Z", // invertido
+        "from=2026-12-12T00:00:00Z&to=2026-12-12T00:00:00Z", // vazio
+        "from=2026-10-01T00:00:00Z&to=2026-12-01T00:00:00Z", // mais de 31 dias
+        "source=tudo",
+        "page=0",
+        "page=abc",
+        "page=10001",
+        "page_size=0",
+        "page_size=101",
+        "page_size=-1",
+    ] {
+        let (status, _, body) = app
+            .call(get(
+                &format!("/api/v1/devices/111/alarms?{query}"),
+                Some(&token),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(body["error"]["code"], "bad_request", "{query}");
+    }
+    assert!(app.state.provider.alarm_requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn alertas_de_camera_sem_acesso_respondem_404() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    app.user("ana", &["333"]).await;
+    let token = app.login("rafa").await;
+
+    for uri in [
+        "/api/v1/devices/333/alarms",
+        "/api/v1/devices/999/alarms",
+        "/api/v1/devices/1%2C333/alarms", // tentativa de juntar câmeras
+    ] {
+        let (status, ..) = app.call(get(uri, Some(&token))).await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{uri}");
+    }
+    assert!(app.state.provider.alarm_requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn alertas_exigem_token() {
+    let app = app().await;
+    for uri in ["/api/v1/devices/111/alarms", "/api/v1/alarms"] {
+        let (status, ..) = app.call(get(uri, None)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED, "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn alertas_de_todas_as_cameras_so_consultam_as_do_usuario() {
+    let app = app().await;
+    app.user("rafa", &["111", "222"]).await;
+    app.user("ana", &["333"]).await;
+    let token = app.login("rafa").await;
+
+    let (status, _, body) = app.call(get("/api/v1/alarms", Some(&token))).await;
+    assert_eq!(status, StatusCode::OK);
+    let ids: Vec<&str> = body["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|a| a["device_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(ids, ["111", "222"]);
+    assert_eq!(
+        app.state.provider.alarm_requests.lock().unwrap()[0].0,
+        ["111", "222"]
+    );
+}
+
+#[tokio::test]
+async fn usuario_sem_cameras_recebe_alertas_vazios_sem_chamar_a_plataforma() {
+    let app = app().await;
+    app.user("rafa", &[]).await;
+    let token = app.login("rafa").await;
+
+    let (status, _, body) = app.call(get("/api/v1/alarms", Some(&token))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(body["items"], json!([]));
+    assert_eq!(body["total"], 0);
+    assert!(app.state.provider.alarm_requests.lock().unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn limite_local_dos_alertas_vira_503_com_retry_after() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    app.state.provider.failure.store(3, Ordering::SeqCst);
+
+    for uri in ["/api/v1/devices/111/alarms", "/api/v1/alarms"] {
+        let (status, headers, body) = app.call(get(uri, Some(&token))).await;
+        assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE, "{uri}");
+        assert_eq!(body["error"]["code"], "rate_limited");
+        // 42 s de espera viram 43 no cabeçalho: arredonda para cima
+        assert_eq!(headers[header::RETRY_AFTER], "43", "{uri}");
+    }
+}
+
+#[tokio::test]
+async fn limite_da_plataforma_nos_alertas_vira_503_com_retry_after() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    app.state.provider.failure.store(1, Ordering::SeqCst);
+
+    let (status, headers, _) = app
+        .call(get("/api/v1/devices/111/alarms", Some(&token)))
+        .await;
+    assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(headers.contains_key(header::RETRY_AFTER));
 }

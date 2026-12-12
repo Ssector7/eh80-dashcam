@@ -65,8 +65,9 @@ Com `127.0.0.1` a trava de IP deixa de existir, então a chave exige cuidado red
 |---|---|
 | `GET /track/getTrackList` | 2 chamadas por minuto por usuário; um dispositivo e até 7 dias por consulta |
 | `POST /alarm/getAlarmInfo` | 5 chamadas por minuto por usuário |
+| `POST /alarm/recentlyAdasList` | 5 chamadas por minuto por usuário |
 
-Acima disso a API devolve 503.
+Acima disso a API devolve 503. O "usuário" é o dono da chave: como o servidor usa uma chave só, o limite vale para **todos** os usuários do app juntos (ver `docs/server.md`, *Alertas*).
 
 ## Fluxo para colocar a câmera EH80 para funcionar
 
@@ -248,10 +249,36 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
 
 ### Alarmes
 
-- `GET /alarm/getAlarmType`: lista os tipos de alarme e seus IDs, usados em `ids` nas consultas.
-- `POST /alarm/getAlarmInfo`: alarmes em um intervalo, sem os ativos. Corpo: `ids[]`, `queryParams[]`, `queryType`, `startTime`, `endTime`, `pageNumber`, `pageSize`. Limite de 5 chamadas por minuto.
-- `POST /alarm/recentlyList`: alarmes ativos e recentes.
-- `POST /alarm/recentlyAdasList`: eventos de IA recentes (ADAS e DMS).
+Páginas oficiais: `docs/reports/alarm-types`, `alarms`, `alarms-active` e `ai-events`, em <https://y.gpstracktech.com/api-docs/>. Todos usam `queryType` 0 (nome) ou 1 (Device ID) e `ids` (IDs de tipo de alarme) **obrigatório**.
+
+#### `GET /alarm/getAlarmType`
+
+Parâmetro opcional `type`: 0 todos (padrão), 2 ADAS, 3 geral, 4 DMS, 5 BSD. Cada item: `id`, `label`, `value` e `type` (1 vídeo, 2 ADAS, 3 geral, 4 DMS, 5 BSD). Na conta real vieram 169 tipos: 112 gerais (`type` 3), 31 de ADAS, 21 de DMS e 5 de BSD, e nenhum de `type` 1.
+
+#### `POST /alarm/getAlarmInfo`
+
+Alarmes comuns em um intervalo, **sem os ativos**. Corpo: `ids[]`, `queryType`, `queryParams[]`, `startTime`, `endTime` (`yyyy-MM-dd HH:mm:ss`), `pageNumber` (1) e `pageSize` (50). Limite de 5 chamadas por minuto.
+
+Cada item de `data` (tudo texto, `-` é "sem valor"): `deviceName`, `deviceId`, `group`, `alarmType` (nome), `startTime`, `endTime`, `speed` (km/h), `direction`, `mileage` (km), `lonAndLat` (`"lon,lat"`) e `timeOfDuration`. `total` vem no envelope.
+
+**Formato da hora.** A documentação mostra `startTime` no estilo do `Date.toString()` do Java, com o fuso abreviado: `Tue Oct 24 17:36:49 CST 2023`. `CST` é ambíguo e a documentação não diz qual fuso é. O cliente lê `UTC`/`GMT` como zero e `CST` como UTC+8 (a plataforma é chinesa); qualquer outro fuso vira "sem hora". **Não confirmado**: a conta de teste ainda não tem alarmes (issue #14).
+
+#### `POST /alarm/recentlyList`
+
+Alarmes **incluindo os ativos**, só das últimas 24 h (fixo). Mesmos parâmetros do anterior, sem `startTime` e `endTime`, e a mesma resposta. **Este servidor ainda não usa** (issue #15).
+
+#### `POST /alarm/recentlyAdasList`
+
+Eventos de IA (ADAS, DMS, BSD) com anexos. Mesmos parâmetros do `getAlarmInfo`, 5 chamadas por minuto. Cada item: `alarmId`, `vehicleId`, `deviceId`, `deviceName`, `group`, `alarmType` (número), `alarmName`, `alarmTime` (`yyyy-MM-dd HH:mm:ss`), `mediaType` (2 vídeo, 4 imagem), `aviPath`, `imagePath`, `deviceType`, `duration` (`"0s"`), `driverName`, `speed`, `lon`, `lat` e `data` (texto extra; para os tipos 231 e 337 traz dados de reconhecimento facial). Os caminhos de mídia podem vir vazios; **não confirmei** se são URLs completas ou relativas.
+
+#### Observado na API real
+
+Em 2026-12-12, só leitura, com a câmera offline e sem chip:
+
+- `getAlarmType` devolve 169 tipos (acima).
+- `getAlarmInfo` e `recentlyAdasList` em 30 dias respondem HTTP 200 com `{ "code": 200, "data": [], "msg": "No Data", "total": 0 }`. Ou seja, **sem alarmes o `data` vem como lista vazia**, não como erro.
+- `recentlyList` responde `code` 200 e `total` 0.
+- Device ID que não existe na conta: `code` 400, `msg` `device information does not exist`.
 
 ### Comandos úteis para a EH80
 

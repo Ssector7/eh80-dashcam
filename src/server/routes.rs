@@ -2,7 +2,7 @@
 //! `Authorization: Bearer <token>` emitido pela aplicação original.
 
 use axum::extract::{Path, Query, State};
-use axum::http::StatusCode;
+use axum::http::{StatusCode, header};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Duration, Timelike, Utc};
@@ -24,6 +24,7 @@ pub fn router<P: CameraProvider + 'static>() -> Router<AppState<P>> {
         .route("/api/v1/devices/{id}/video", get(video_access::<P>))
         .route("/api/v1/devices/{id}/alarms", get(device_alarms::<P>))
         .route("/api/v1/alarms", get(all_alarms::<P>))
+        .route("/api/v1/auth/login", post(login::<P>))
         .route(
             "/api/v1/devices/{id}/commands/{command_id}",
             get(command_status::<P>),
@@ -350,4 +351,71 @@ async fn all_alarms<P: CameraProvider + 'static>(
         .map(DeviceId)
         .collect();
     alarm_page(&state, &user, &devices, query).await
+}
+
+// ---- Login ----
+
+const MAX_USER_NAME_LEN: usize = 128;
+const MAX_PASSWORD_LEN: usize = 256;
+
+#[derive(Deserialize)]
+struct LoginRequest {
+    username: String,
+    password: String,
+}
+
+#[derive(Serialize)]
+struct LoginResponse {
+    token: String,
+    token_type: &'static str,
+    expires_in_secs: u64,
+}
+
+/// Troca usuário e senha da plataforma por um token de curta duração. Com o
+/// login desligado (o padrão) a rota não existe: responde 404.
+async fn login<P: CameraProvider + 'static>(
+    State(state): State<AppState<P>>,
+    body: axum::body::Bytes,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    // Com o login desligado nem o corpo é lido.
+    let Some(login) = state.login.as_ref() else {
+        return Err(ApiError::not_found());
+    };
+    let req: LoginRequest = serde_json::from_slice(&body).map_err(|_| {
+        ApiError::bad_request("corpo inválido: esperava { \"username\", \"password\" }")
+    })?;
+    let username = req.username.trim();
+    if username.is_empty()
+        || username.len() > MAX_USER_NAME_LEN
+        || username.chars().any(char::is_control)
+    {
+        return Err(ApiError::bad_request("usuário inválido"));
+    }
+    if req.password.is_empty() || req.password.len() > MAX_PASSWORD_LEN {
+        return Err(ApiError::bad_request("senha inválida"));
+    }
+
+    login
+        .attempts
+        .check(&username.to_lowercase())
+        .map_err(ApiError::quota_exceeded)?;
+
+    let Some(user_id) = login
+        .authenticator
+        .authenticate(username, &req.password)
+        .await?
+    else {
+        tracing::warn!("login recusado: credenciais incorretas");
+        return Err(ApiError::invalid_credentials());
+    };
+    let token = login.issuer.issue(&user_id)?;
+    Ok((
+        // O token não pode ficar em cache de proxy nem de navegador.
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(LoginResponse {
+            token,
+            token_type: "Bearer",
+            expires_in_secs: login.issuer.ttl().as_secs(),
+        }),
+    ))
 }

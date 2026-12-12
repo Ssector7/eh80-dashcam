@@ -13,6 +13,7 @@ use eh80_camera::domain::{
 use eh80_camera::server::access::{BoxFuture, DeviceAccess};
 use eh80_camera::server::config::AuthConfig;
 use eh80_camera::server::identity::TokenVerifier;
+use eh80_camera::server::login::{Authenticator, LoginService, TokenIssuer};
 use eh80_camera::server::quota::QuotaConfig;
 use eh80_camera::server::{AppState, router};
 use eh80_camera::{Error, Result};
@@ -129,6 +130,24 @@ impl CameraProvider for FakeProvider {
         Ok(AlarmPage {
             total: Some(items.len() as u64),
             items,
+        })
+    }
+}
+
+/// Autenticador falso: `ana` com a senha `s3nha!` é o usuário `rafa`. A senha `queda` simula falha da fonte.
+struct FakeAuthenticator;
+
+impl Authenticator for FakeAuthenticator {
+    fn authenticate<'a>(
+        &'a self,
+        user_name: &'a str,
+        password: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>>> {
+        Box::pin(async move {
+            if password == "queda" {
+                return Err(Error::Access("segredo-interno-da-plataforma".into()));
+            }
+            Ok((user_name == "ana" && password == "s3nha!").then(|| "rafa".to_owned()))
         })
     }
 }
@@ -881,4 +900,196 @@ async fn cota_nao_vale_para_as_outras_rotas() {
         let (status, ..) = app.call(get("/api/v1/devices/111", Some(&token))).await;
         assert_eq!(status, StatusCode::OK);
     }
+}
+
+// ---- Login ----
+
+const ES_PRIVATE: &str = include_str!("fixtures/test-only-es256-a-private.pem");
+const ES_PUBLIC: &str = include_str!("fixtures/test-only-es256-a-public.pem");
+
+fn hs_config() -> AuthConfig {
+    AuthConfig {
+        algorithm: Algorithm::HS256,
+        key: SECRET.into(),
+        issuer: None,
+        audience: None,
+    }
+}
+
+async fn app_with_login(config: AuthConfig, signing_key: Option<&str>) -> App {
+    let access = Arc::new(FakeAccess::default());
+    let verifier = TokenVerifier::new(&config).unwrap();
+    let issuer = TokenIssuer::new(&config, signing_key, Duration::from_secs(900)).unwrap();
+    let state = AppState::new(
+        Arc::new(FakeProvider::default()),
+        verifier,
+        SharedAccess(Arc::clone(&access)),
+    )
+    .with_login(LoginService::new(FakeAuthenticator, issuer));
+    App {
+        router: router(state.clone()),
+        state,
+        access,
+    }
+}
+
+fn login_request(user: &str, pass: &str) -> Request<Body> {
+    json_request(
+        "POST",
+        "/api/v1/auth/login",
+        None,
+        json!({ "username": user, "password": pass }),
+    )
+}
+
+#[tokio::test]
+async fn login_desligado_responde_404_mesmo_com_corpo_estranho() {
+    let app = app().await; // sem LoginService
+    for body in [
+        json!({ "username": "ana", "password": "s3nha!" }),
+        json!({}),
+    ] {
+        let (status, ..) = app
+            .call(json_request("POST", "/api/v1/auth/login", None, body))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+    }
+}
+
+#[tokio::test]
+async fn login_certo_emite_token_que_o_proprio_servidor_aceita() {
+    let app = app_with_login(hs_config(), None).await;
+    app.user("rafa", &["111"]).await;
+
+    let (status, headers, body) = app.call(login_request("ana", "s3nha!")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["token_type"], "Bearer");
+    assert_eq!(body["expires_in_secs"], 900);
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+
+    let token = body["token"].as_str().unwrap();
+    let (status, _, devices) = app.call(get("/api/v1/devices", Some(token))).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(devices[0]["device_id"], "111");
+}
+
+#[tokio::test]
+async fn token_emitido_traz_sub_e_expiracao_curta() {
+    let app = app_with_login(hs_config(), None).await;
+    let (_, _, body) = app.call(login_request("ana", "s3nha!")).await;
+    let token = body["token"].as_str().unwrap();
+
+    let mut v = jsonwebtoken::Validation::new(Algorithm::HS256);
+    v.validate_aud = false;
+    let claims = jsonwebtoken::decode::<Value>(
+        token,
+        &jsonwebtoken::DecodingKey::from_secret(SECRET.as_bytes()).unwrap(),
+        &v,
+    )
+    .unwrap()
+    .claims;
+    assert_eq!(claims["sub"], "rafa");
+    assert_eq!(
+        claims["exp"].as_i64().unwrap() - claims["iat"].as_i64().unwrap(),
+        900
+    );
+}
+
+#[tokio::test]
+async fn login_com_chave_assimetrica_e_issuer_e_audience() {
+    let config = AuthConfig {
+        algorithm: Algorithm::ES256,
+        key: ES_PUBLIC.into(),
+        issuer: Some("eh80".into()),
+        audience: Some("app".into()),
+    };
+    let app = app_with_login(config, Some(ES_PRIVATE)).await;
+    app.user("rafa", &["111"]).await;
+
+    let (_, _, body) = app.call(login_request("ana", "s3nha!")).await;
+    let token = body["token"].as_str().unwrap();
+    let (status, ..) = app.call(get("/api/v1/devices", Some(token))).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn emissor_assimetrico_exige_chave_privada() {
+    let config = AuthConfig {
+        algorithm: Algorithm::ES256,
+        key: ES_PUBLIC.into(),
+        issuer: None,
+        audience: None,
+    };
+    assert!(TokenIssuer::new(&config, None, Duration::from_secs(60)).is_err());
+    assert!(TokenIssuer::new(&config, Some("lixo"), Duration::from_secs(60)).is_err());
+}
+
+#[tokio::test]
+async fn credenciais_erradas_dao_a_mesma_resposta_generica() {
+    let app = app_with_login(hs_config(), None).await;
+    let mut bodies = Vec::new();
+    for (user, pass) in [("ana", "errada"), ("fulano", "s3nha!"), ("fulano", "x")] {
+        let (status, _, body) = app.call(login_request(user, pass)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"]["code"], "invalid_credentials");
+        assert!(!body.to_string().contains(pass), "{body}");
+        bodies.push(body);
+    }
+    // não dá para distinguir usuário inexistente de senha errada
+    assert!(bodies.windows(2).all(|w| w[0] == w[1]));
+}
+
+#[tokio::test]
+async fn falha_da_fonte_vira_502_sem_vazar_detalhes() {
+    let app = app_with_login(hs_config(), None).await;
+    let (status, _, body) = app.call(login_request("ana", "queda")).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(!body.to_string().contains("segredo-interno"), "{body}");
+    assert!(!body.to_string().contains("queda"), "{body}");
+}
+
+#[tokio::test]
+async fn login_valida_o_corpo() {
+    let app = app_with_login(hs_config(), None).await;
+    let longo = "a".repeat(300);
+    for body in [
+        json!({ "username": "", "password": "x" }),
+        json!({ "username": "  ", "password": "x" }),
+        json!({ "username": "ana", "password": "" }),
+        json!({ "username": "a\u{0}b", "password": "x" }),
+        json!({ "username": longo, "password": "x" }),
+        json!({ "username": "ana", "password": longo }),
+        json!({ "username": "ana" }),
+        json!({ "username": 1, "password": 2 }),
+    ] {
+        let (status, _, resp) = app
+            .call(json_request(
+                "POST",
+                "/api/v1/auth/login",
+                None,
+                body.clone(),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+        assert_eq!(resp["error"]["code"], "bad_request");
+    }
+}
+
+#[tokio::test]
+async fn login_limita_tentativas_por_usuario() {
+    let app = app_with_login(hs_config(), None).await;
+    for _ in 0..5 {
+        let (status, ..) = app.call(login_request("ana", "errada")).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+    // a sexta é barrada, mesmo com a senha certa e com outra caixa no nome
+    for user in ["ana", "ANA"] {
+        let (status, headers, body) = app.call(login_request(user, "s3nha!")).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{user}");
+        assert_eq!(body["error"]["code"], "quota_exceeded");
+        assert!(headers.contains_key(header::RETRY_AFTER));
+    }
+    // outro usuário não é afetado
+    let (status, ..) = app.call(login_request("fulano", "x")).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
 }

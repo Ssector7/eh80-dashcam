@@ -10,6 +10,7 @@ mod access;
 mod alarms;
 mod commands;
 mod devices;
+mod login;
 mod monitor;
 mod provider;
 mod serde_util;
@@ -30,6 +31,7 @@ pub use access::BsjDeviceAccess;
 pub use alarms::*;
 pub use commands::*;
 pub use devices::*;
+pub use login::BsjAuthenticator;
 pub use monitor::*;
 pub use video::*;
 

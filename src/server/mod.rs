@@ -8,6 +8,7 @@ pub mod config;
 pub mod dto;
 pub mod error;
 pub mod identity;
+pub mod login;
 pub mod quota;
 mod routes;
 pub mod state;

@@ -11,3 +11,6 @@
 
 - Documentação da API: https://y.gpstracktech.com/api-docs/index.html
 - Plataforma: https://y.gpstracktech.com
+- [Software de configuração (Configurator)](https://y.gpstracktech.com/#/loginv2/help/SoftwareToolDetail?id=6)
+- [Vídeo de onboarding do aparelho](https://www.youtube.com/watch?v=L49qn57hi-s)
+- [Página da loja (EH80 AOV Dashcam)](https://www.bsjiot.com/pt/products/ai-dashcam/eh80-aov-dashcam)

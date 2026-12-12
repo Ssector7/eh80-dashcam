@@ -309,3 +309,48 @@ async fn erros_da_plataforma_nao_entram_no_cache() {
         assert!(matches!(err, Error::BadRequest(_)), "{err:?}");
     }
 }
+
+#[tokio::test]
+async fn consultas_com_segundos_diferentes_dividem_o_cache() {
+    let server = MockServer::start().await;
+    mock_types(&server, 1).await;
+    Mock::given(path("/api/alarm/getAlarmInfo"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(1)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/alarm/recentlyAdasList"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let c = client(&server);
+    c.alarms(&devices(), &query(1)).await.unwrap();
+    // 37 s depois no mesmo minuto: mesma consulta para o cache
+    let mut depois = query(1);
+    depois.to += chrono::Duration::seconds(37);
+    c.alarms(&devices(), &depois).await.unwrap();
+}
+
+#[tokio::test]
+async fn consultas_de_minutos_diferentes_nao_dividem_o_cache() {
+    let server = MockServer::start().await;
+    mock_types(&server, 1).await;
+    Mock::given(path("/api/alarm/getAlarmInfo"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(2)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/alarm/recentlyAdasList"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(2)
+        .mount(&server)
+        .await;
+
+    let c = client(&server);
+    c.alarms(&devices(), &query(1)).await.unwrap();
+    let mut depois = query(1);
+    depois.to += chrono::Duration::minutes(1);
+    c.alarms(&devices(), &depois).await.unwrap();
+}

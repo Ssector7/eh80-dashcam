@@ -297,6 +297,7 @@ fn parse_number(
 
 async fn alarm_page<P: CameraProvider + 'static>(
     state: &AppState<P>,
+    user: &AuthUser,
     devices: &[DeviceId],
     query: AlarmQuery,
 ) -> Result<Json<AlarmPageDto>, ApiError> {
@@ -308,6 +309,11 @@ async fn alarm_page<P: CameraProvider + 'static>(
             total: Some(0),
         }
     } else {
+        // Só pedidos que chegam à plataforma gastam a cota.
+        state
+            .alarm_quota
+            .check(&user.id)
+            .map_err(ApiError::quota_exceeded)?;
         state.provider.alarms(devices, &query).await?
     };
     Ok(Json(AlarmPageDto {
@@ -326,7 +332,7 @@ async fn device_alarms<P: CameraProvider + 'static>(
 ) -> Result<Json<AlarmPageDto>, ApiError> {
     let device = require_device(&state, &user, &id).await?;
     let query = params.into_query()?;
-    alarm_page(&state, std::slice::from_ref(&device), query).await
+    alarm_page(&state, &user, std::slice::from_ref(&device), query).await
 }
 
 async fn all_alarms<P: CameraProvider + 'static>(
@@ -343,5 +349,5 @@ async fn all_alarms<P: CameraProvider + 'static>(
         .cloned()
         .map(DeviceId)
         .collect();
-    alarm_page(&state, &devices, query).await
+    alarm_page(&state, &user, &devices, query).await
 }

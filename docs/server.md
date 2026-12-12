@@ -18,6 +18,7 @@ Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e
 | `AUTH_JWT_ISSUER` | não | | Se definido, o token precisa trazer este `iss` |
 | `AUTH_JWT_AUDIENCE` | não | | Se definido, o token precisa trazer este `aud` |
 | `ACCESS_CACHE_TTL_SECS` | não | `60` | Quanto tempo a lista de câmeras de um usuário fica em cache. `0` desliga |
+| `ALARM_USER_LIMIT_PER_MIN` | não | `3` | Pedidos de alertas por minuto, por usuário (ver *Alertas*). `0` desliga |
 | `BIND_ADDR` | não | `127.0.0.1:3000` | Endereço e porta do servidor |
 | `BSJ_BASE_URL` | não | `https://y.gpstracktech.com/api` | Troca o endereço da plataforma (testes) |
 
@@ -113,10 +114,10 @@ Valor inválido responde 400. A resposta ordena do mais recente para o mais anti
 
 `getAlarmInfo` e `recentlyAdasList` aceitam 5 chamadas por minuto cada, **para a chave inteira**, ou seja, todos os usuários do app dividem esse orçamento. O servidor se protege assim (`AlarmLimits`, `src/bsj/alarms.rs`):
 
-- **Cache de 30 s** por consulta idêntica (mesmas câmeras, tipos, intervalo e página). Só respostas de sucesso entram. A lista de tipos de alarme (`getAlarmType`) fica em cache por 1 hora.
+- **Cache de 30 s** por consulta idêntica (mesmas câmeras, tipos, intervalo e página). `from` e `to` entram na chave arredondados ao minuto, então pedidos feitos com "agora" em segundos diferentes dividem a resposta. Só respostas de sucesso entram. A lista de tipos de alarme (`getAlarmType`) fica em cache por 1 hora.
 - **Contador local** por endpoint: no máximo 5 chamadas em 60 s. Ao esgotar, o servidor não chama a plataforma e responde `503` com `Retry-After` (segundos até liberar uma vaga) e `{ "error": { "code": "rate_limited" } }`. O `503` da própria plataforma tem o mesmo formato, com `Retry-After: 5`.
 - Cada pedido de `source=all` gasta uma chamada em cada endpoint. O app deve consultar com pouca frequência e reaproveitar `from` e `to` (o padrão já é arredondado ao minuto, para cair no cache).
-- Um usuário pode gastar o orçamento dos outros (#16).
+- **Cota por usuário:** cada usuário (`sub` do token) pode fazer `ALARM_USER_LIMIT_PER_MIN` pedidos de alertas por minuto (3 por padrão), nas duas rotas juntas e contando também os que o cache atende. Acima disso, `429` com `Retry-After` e `{ "error": { "code": "quota_exceeded" } }`, sem tocar na plataforma. Pedidos recusados (400, 404) e de usuário sem câmeras não gastam a cota. Assim um usuário não esgota o orçamento dos outros. Com muitos usuários o orçamento global ainda pode acabar, e aí vale o `503` acima; o limite por usuário deve ficar abaixo de 5 dividido pelo número de usuários ativos ao mesmo tempo.
 
 ## Segurança
 
@@ -134,4 +135,4 @@ Valor inválido responde 400. A resposta ordena do mais recente para o mais anti
 - **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
 - O campo `fix` aparece como `"unknown"` para `posState = 5` (#10).
 - **Alertas:** validados contra a plataforma real só no caso vazio (a câmera está offline, sem chip): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.
-- O estado do cache e do contador de alertas fica na memória do processo: reiniciar o servidor zera os dois.
+- O cache, o contador de alertas e a cota por usuário ficam na memória do processo: reiniciar o servidor zera os três.

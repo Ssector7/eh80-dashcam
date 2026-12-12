@@ -18,7 +18,7 @@ API pública para o app mobile e a web. Fica entre o app e a plataforma BSJ: gua
 
 ```powershell
 cargo run -- create-user rafa          # cria usuário (senha com 12+ caracteres)
-cargo run -- grant rafa 02080233472    # dá acesso à câmera (ID com letras e números)
+cargo run -- grant rafa 01234567890    # dá acesso à câmera (ID com letras e números)
 cargo run -- serve                     # sobe o servidor (também é o padrão)
 ```
 
@@ -47,6 +47,12 @@ Tudo em `/api/v1`, menos o login, exige `Authorization: Bearer <token>`. Erros t
 
 `channel` vai de 0 a 16 (padrão 1) e `resolution` de 1 a 8 (padrão 1). Para vídeo com a câmera dormindo (AOV), envie `wake` antes.
 
+## Escopo
+
+O servidor só **lê dados da câmera e a acessa** (estado, comandos, resultado de comandos e vídeo). Ele **não tem rotas HTTP para cadastrar usuários, câmeras ou veículos**: isso fica na camada da aplicação original. Cadastro na plataforma BSJ (`addVehicle` e afins) também não é exposto.
+
+Os comandos `create-user` e `grant` existem só como ferramenta local de administração, para desenvolvimento e testes. Como a identidade e as permissões vão passar a vir da aplicação original, o login próprio deste servidor é provisório (ver a issue sobre integração de autenticação).
+
 ## Segurança
 
 - **Controle de acesso por câmera.** Câmera de outro usuário responde **404**, como se não existisse, para não revelar quais IDs existem. Só quem enviou um comando consulta o resultado.
@@ -59,4 +65,5 @@ Tudo em `/api/v1`, menos o login, exige `Authorization: Bearer <token>`. Erros t
 
 - Sem limite de tentativas de login, sem CORS e sem HTTPS próprio. Em produção, use um proxy reverso com HTTPS.
 - Tokens de login não podem ser revogados antes de expirar.
-- Nada foi testado contra a plataforma real. Os testes usam um provedor falso.
+- **Validado contra a plataforma real** (2026-12-12) só nas rotas de leitura: `GET /devices` e `GET /devices/{id}` devolveram a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
+- O campo `fix` aparece como `"unknown"` para `posState = 5` (issue #10).

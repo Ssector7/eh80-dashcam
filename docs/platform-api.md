@@ -49,6 +49,16 @@ A chave é gerada na plataforma, com conta principal: *Monitor > Account > Edit 
 
 Para o SDK de vídeo no navegador, não exponha a chave: use o token temporário (ver *Vídeo*).
 
+**Campo IP da chave (confirmado na prática).** A plataforma valida o IP de origem de cada chamada. O balão do "?" ao lado do campo começa com "Set the allowed access IP. Set it to 127.0.0.1 me…" (o resto do texto não foi lido). O que observamos:
+
+| IP no campo | Resultado |
+|---|---|
+| `127.0.0.1` | A chave funciona **de qualquer origem**, ou seja, sem restrição de IP |
+| IP público da máquina | `401 IP verification failed`, mesmo com o IP certo (a plataforma enxerga outra origem, por exemplo CGNAT) |
+| chave gerada com o campo vazio ou errado | `504 Author key invalid` (`access.code.invalid`) |
+
+Com `127.0.0.1` a trava de IP deixa de existir, então a chave exige cuidado redobrado. Em produção, use um servidor com IP fixo, registre esse IP e confirme com o fornecedor qual endereço ele enxerga.
+
 ### Limites de taxa
 
 | Endpoint | Limite |
@@ -208,7 +218,7 @@ Resposta (`data`): `requestTime`, `onlineNum`, `offlineNum`, `bkdCount` e `list[
 |---|---|
 | `vehicleState` | 0 offline, 1 em movimento, 2 parado, 3 nunca ficou online, 4 expirado, 5 ocioso |
 | `lon`, `lat`, `speed`, `direct`, `high`, `mileage` | Posição, velocidade (km/h), direção, altitude, quilometragem |
-| `posState` | 0 sem posição, 1 GPS, 2 Wi-Fi, 3 várias torres, 4 uma torre |
+| `posState` | 0 sem posição, 1 GPS, 2 Wi-Fi, 3 várias torres, 4 uma torre. **Na prática apareceu o valor 5, não documentado** (issue #10) |
 | `devTime` | Hora do dispositivo |
 | `power`, `accState` | Bateria e estado do ACC (0 ligado, 1 desligado) |
 | `gsmSin`, `gsmSinMode`, `netModel` | Sinal, qualidade (0 a 3) e rede (1 2G, 2 3G, 3 4G) |
@@ -255,9 +265,20 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
 
 No Configurator, em *Basic Settings*, o campo **Tcp1** define o servidor para onde a câmera envia os dados (protocolo JT808). Ele precisa apontar para o servidor da plataforma, ou para um servidor próprio.
 
+## Confirmado contra a API real
+
+Em 2026-12-12, com uma chave real e só consultas de leitura:
+
+- `GET /vehicle/getTerminalType` lista 97 modelos. O da câmera é `EH80` (alias `EH80`), com 1 canal, `cameraLine` `[1]` e protocolo 808 (`key: 1`). Use `EH80` em `terminalType` do `addVehicle`.
+- `GET /vehicle/getDeviceType` devolve 20 tipos de objeto.
+- `GET /group/list` devolve o grupo `DEFAULT_GROUP` em contas novas.
+- `POST /monitor/getRealTimeInfo` com uma câmera cadastrada e offline devolve a **última posição conhecida**, com `devTime` antigo. O estado vem como `vehicleState = 0` e `offlineNum = 1`.
+- O cliente Rust leu todas essas respostas sem erro de formato.
+
 ## Dúvidas em aberto
 
 - Endereço e porta TCP exatos do servidor de dispositivos da plataforma (o domínio é `y.gpstracktech.com`, com "gps"). Confirmar na página de ajuda do Configurator.
-- Nome exato do modelo EH80 em `/vehicle/getTerminalType`, e o `vehicleType` correto.
+- `vehicleType` correto para a EH80 (o modelo em si já foi confirmado, ver abaixo).
+- Significado de `posState = 5` (issue #10).
 - Formato do stream de vídeo ao vivo e se há API de stream direta (a documentação só descreve iframe e SDK).
 - Custo e validade da plataforma (`vehicleRecharge`, `expireDate`).

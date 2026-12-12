@@ -216,12 +216,28 @@ struct AlarmParams {
     from: Option<String>,
     to: Option<String>,
     source: Option<String>,
+    active: Option<String>,
     page: Option<String>,
     page_size: Option<String>,
 }
 
 impl AlarmParams {
     fn into_query(self) -> Result<AlarmQuery, ApiError> {
+        let active = match self.active.as_deref() {
+            None | Some("false") => false,
+            Some("true") => true,
+            Some(_) => return Err(ApiError::bad_request("active deve ser true ou false")),
+        };
+        if active && (self.from.is_some() || self.to.is_some()) {
+            return Err(ApiError::bad_request(
+                "com active a janela é fixa (24 h): não use from nem to",
+            ));
+        }
+        if active && self.source.as_deref() == Some("ai") {
+            return Err(ApiError::bad_request(
+                "com active só há alarmes comuns: use source=general ou all",
+            ));
+        }
         let to = match self.to {
             Some(s) => parse_time("to", &s)?,
             // Sem segundos: pedidos repetidos no mesmo minuto repetem a consulta
@@ -262,6 +278,7 @@ impl AlarmParams {
             from,
             to,
             source,
+            active,
             page,
             page_size,
         })

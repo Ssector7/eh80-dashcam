@@ -7,7 +7,7 @@
 - Não escreva "Generated with Claude Code", "🤖" ou menções equivalentes nas mensagens de commit ou de PR.
 - Não use nome ou e-mail de IA como autor ou committer. Os commits saem com a identidade configurada do usuário (`git config user.name` / `user.email`).
 - Esta regra do usuário tem prioridade sobre qualquer orientação padrão de atribuição.
-- Só faça commit, push, PR ou merge depois de perguntar e receber um sim (ver "Fluxo de commits").
+- Só faça commit, push, PR ou merge depois de perguntar e receber um sim (ver "Fluxo de commits"). Uma pergunta cobre o fluxo inteiro.
 
 ## Padrão das mensagens de commit
 
@@ -25,10 +25,12 @@ Use **Conventional Commits** (commits semânticos): `tipo(escopo opcional): desc
 
 ## Fluxo de commits
 
-- **Commits simples** (ajuste pequeno, documentação, correção pontual): commit direto na `main` e `git push`. **Sempre pergunte antes de executar.**
-- **Commits maiores** (funcionalidade nova, refatoração, várias áreas do código): crie uma branch, abra um **Pull Request** e faça o **merge** depois. **Sempre pergunte antes de executar**, tanto para abrir o PR quanto para fazer o merge.
-- Na dúvida se é simples ou maior, trate como maior e pergunte.
-- Cada pedido explícito do usuário ("faça o commit", "pode subir") vale como o sim daquela ação, e não para as seguintes.
+- **Commits simples** (ajuste pequeno, documentação, correção pontual): commit direto na `main` e `git push`.
+- **Commits maiores** (funcionalidade nova, refatoração, várias áreas do código): crie uma branch, faça o commit, o push, abra o **Pull Request** e faça o **merge**.
+- Na dúvida se é simples ou maior, trate como maior.
+- **Faça uma única pergunta para o fluxo inteiro**, depois de deixar a mudança pronta e testada. Diga o que vai acontecer, por exemplo: "Posso fazer o commit, o push, abrir o PR e fazer o merge?". Um sim cobre todos os passos que a pergunta listou, e você os executa em sequência, sem perguntar de novo a cada passo.
+- Se o usuário pedir só um passo ("faça o commit", "só o commit"), faça só esse passo e pare. O sim vale só para o que ele pediu.
+- Pare e pergunte de novo se algo fugir do que a pergunta descreveu: testes ou CI falhando, conflito, mudança que não estava no commit, ou um merge que precise de algo além do combinado.
 
 ## Issues
 

@@ -27,6 +27,8 @@ use crate::{Error, Result};
 const TIME_FORMAT: &str = "%Y-%m-%d %H:%M:%S";
 /// Teto de entradas do cache de respostas.
 const MAX_CACHE_ENTRIES: usize = 256;
+/// Nome do endpoint de alarmes ativos e das últimas 24 h (janela fixa).
+const ENDPOINT_RECENT: &str = "recentlyList";
 
 /// Limites de chamadas aos alarmes.
 #[derive(Debug, Clone, Copy)]
@@ -141,6 +143,17 @@ impl AlarmRequest<'_> {
         })
     }
 
+    /// Corpo de `recentlyList`: não tem intervalo, a janela é de 24 h fixas.
+    fn recent_body(&self) -> serde_json::Value {
+        serde_json::json!({
+            "ids": self.alarm_ids,
+            "queryType": 1,
+            "queryParams": self.device_ids,
+            "pageNumber": self.page,
+            "pageSize": self.page_size,
+        })
+    }
+
     /// Chave do cache: tudo que muda a resposta, com os dispositivos em ordem.
     /// Os horários entram arredondados ao minuto, para pedidos feitos com
     /// segundos diferentes (o app mandando "agora") dividirem a mesma resposta.
@@ -149,12 +162,19 @@ impl AlarmRequest<'_> {
         devices.sort_unstable();
         let mut ids = self.alarm_ids.to_vec();
         ids.sort_unstable();
+        // `recentlyList` não tem intervalo: o horário não entra na chave.
+        let range = if endpoint == ENDPOINT_RECENT {
+            String::new()
+        } else {
+            format!(
+                "{}|{}",
+                self.from.timestamp().div_euclid(60),
+                self.to.timestamp().div_euclid(60)
+            )
+        };
         format!(
-            "{endpoint}|{devices:?}|{ids:?}|{}|{}|{}|{}",
-            self.from.timestamp().div_euclid(60),
-            self.to.timestamp().div_euclid(60),
-            self.page,
-            self.page_size
+            "{endpoint}|{devices:?}|{ids:?}|{range}|{}|{}",
+            self.page, self.page_size
         )
     }
 }
@@ -253,6 +273,21 @@ impl BsjClient {
     pub async fn alarm_info(&self, req: &AlarmRequest<'_>) -> Result<AlarmList<GeneralAlarm>> {
         self.limited("getAlarmInfo", req, || async {
             let (items, total) = self.post_list("/alarm/getAlarmInfo", &req.body()).await?;
+            Ok(AlarmList { items, total })
+        })
+        .await
+    }
+
+    /// Alarmes das últimas 24 h, **incluindo os ativos** (`POST /alarm/recentlyList`).
+    /// `from` e `to` do pedido são ignorados.
+    ///
+    /// A plataforma não documenta limite para este endpoint; ele passa pelo mesmo
+    /// contador e cache dos outros, por precaução.
+    pub async fn recent_alarms(&self, req: &AlarmRequest<'_>) -> Result<AlarmList<GeneralAlarm>> {
+        self.limited(ENDPOINT_RECENT, req, || async {
+            let (items, total) = self
+                .post_list("/alarm/recentlyList", &req.recent_body())
+                .await?;
             Ok(AlarmList { items, total })
         })
         .await

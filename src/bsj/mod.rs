@@ -9,6 +9,7 @@
 mod commands;
 mod devices;
 mod monitor;
+mod provider;
 mod serde_util;
 mod video;
 

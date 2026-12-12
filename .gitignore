@@ -1,0 +1,20 @@
+# Rust
+/target
+**/*.rs.bk
+
+# Segredos
+.env
+.env.*
+*.key
+*.pem
+
+# Pacotes e instaladores
+*.exe
+*.msi
+*.zip
+
+# Editor / sistema
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

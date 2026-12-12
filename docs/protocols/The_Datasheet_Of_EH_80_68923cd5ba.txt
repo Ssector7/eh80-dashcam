@@ -1,0 +1,88 @@
+                                                                               V1.0.3
+
+                      EH80 Specification
+
+ EH80 is an AOV (Always-On-Video) dashcam equipped      GNSS&Cellular
+ with 4G communication, positioning and video
+ processing.
+
+ This Product supports
+
+ 1. Single-Channel Video
+ 2. 4G CAT.1
+ 3. Starlight night vision
+ 4. AOV Mode: Human & Vehicle Detection
+ (Low Power Monitoring)
+ 5. GNSS: GPS/ GALILEO/ BeiDou/ GLONASS
+ 6. Configurator and FOTA WEB
+ 7. LORA (optional)
+
+Technical
+
+  OS                   Linux                             Cellular                 4G CAT.1
+  AI Computing Power   1.0 TOPS NPU                      LTE Bands                LTE: B1, B2, B3, B4/66, B5, B7, B8,
+
+Video                                                    GNSS                           B20, B28, B38/B41 (EU)
+                                                         Tracking Sensitivity     LTE: B2, B4/66, B5, B12, B17, B1, B38,
+Recording              1 Channel @ 1*1080p               Capture Sensitivity
+Camera                                                   Position Accuracy              B41 (NA)
+                       1080p                             Startup Time             GPS / GALILEO /BeiDou / GLONASS
+Encoding               2MP                               LORA                     -165dB
+Audio Format           FL 3.2mm                          LORA Frequency           -159dB
+                       FNO 1.0                                                    <2.0m CEP
+                       FOV : D=130.5° H=109.4° V=58.5°  AI                        <30s
+                       Starlight                                                  Support LORA(optional)
+                       H.264/ H.265                      AOV (Low Power           868MHz/915MHz
+                                                         Monitoring)
+                       G.711A                                                   Support humans and vehicles detection
+                                                                                     (AOV Mode Only)
+Electrical Specification&Sensors
+
+Operating Power        9-90V DC
+Power Consumption      @12V 130mA(Working Mode)
+                       @12V 6.5mA(AOV mode)
+Built-in Battery       400mAh 3.2V LiFePO4 battery
+Acceleration Sensor    3-Axis G-Sensor
+Audio                  Built-in microphone and
+
+                            4 / 1.5W speaker
+Physical & Interface Specifications
+
+I/O                    Input:
+                        V+ACC,GND,SOS,ADC,DIN_H1
+                       Output:
+                         Fuel-
+Device Interfaces      SIM card slot (Micro SIM)
+                       Power connector
+                       Type-C debug port
+                       TF slot*1 (32-512GB) Above CLASS 10
+                       Air Config Tool/ Configurator
+                       -20 to +70
+                   
+                       -40 to +85
+Configure          
+                       Red:Online
+Working                Green:Storage
+                       L 96* W 43* H 81 mm
+Temperature            162g
+
+Storage            
+
+Temperature
+
+LED                
+
+                   
+
+Dimensions         
+
+Weight             
+
+Regulatory Compliance
+
+ Certification          CE
+ Product Name           AOV Dashcam
+ Product Code           EH80
+
+Appearance
+

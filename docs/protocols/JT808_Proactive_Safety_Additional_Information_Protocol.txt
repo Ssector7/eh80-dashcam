@@ -1,0 +1,1283 @@
+JT808 Proactive Safety Additional Information
+
+Protocol
+
+Version History
+
+Version Date  Modifier  Change Description
+
+1.0.0 2026-   Zhuojie   Initial version
+       04-22  Cai
+              Zhuojie   Supplemented example data for each alarm type (field HEX values, additional
+1.0.1 2026-   Cai       information item raw data, complete frame examples); optimized the
+       05-23            structure of Appendix A alarm attachment upload process
+              Zhuojie   Added IPC alarm/event type fire and smoke detection (0xE0)
+1.0.2 2026-   Cai
+       06-11  Zhuojie   Added manufacturer custom brake alarm (0xE0) to aggressive driving alarm
+              Cai       information (0x70)
+1.0.3 2026-   Zhuojie   Added manufacturer custom CPD alarm (0xE0, child presence detection) to
+       08-12  Cai       driver behavior monitoring function alarm information (0x65)
+              Zhuojie   Added manufacturer custom driver identification (0x0F), driver change (0x10)
+1.0.4 2026-   Cai       and reserved field extension definitions to IPC alarm events (0xA1), the
+       08-24            additional information length is variable for these two event types; face ID,
+              Zhuojie   driver identifier and face extension fields all use UTF-8 encoded strings
+1.0.5 2026-   Cai       Corrected example data of each alarm type: Alarm ID completed as DWORD 4
+       09-02            bytes; 0xA1 additional information length corrected to 100 Byte; complete
+              Zhuojie   frame examples correspond one-to-one with raw data, message body
+1.0.6 2026-   Cai       properties and checksums recalculated
+       09-08            Fixed example HEX and parsing (latitude/longitude, BCD time, length fields,
+                        checksums, alarm ID number standardization); revised descriptions of
+1.0.7 2026-             Appendix A items
+       09-23
+
+Table of Contents
+
+  Version History
+  Scope
+  Normative References
+  1 Proactive Safety Additional Information Item Format (TLV Structure)
+  2 Additional Information Definitions
+  3 Driving Assistance Function Alarm Information (0x64)
+  4 Driver Behavior Monitoring Function Alarm Information (0x65)
+  5 Tire Status Monitoring Alarm Information (0x66)
+  6 Blind Spot Monitoring Alarm Information (0x67)
+  7 Aggressive Driving Alarm Information (0x70)
+  8 IPC Alarm Events (0xA1)
+  Appendix A Alarm Attachment Upload Process
+  A.1 Process Overview
+  A.2 Process Phases
+  A.3 Sequence Diagram
+  A.3.1 Vehicle Status Data Recording File
+  A.4 Alarm ID Number Format
+  A.5 Message Definition Summary
+  A.6 Attachment Server Address Information (0x9208)
+  A.7 Alarm Attachment Information (0x1210)
+  A.7.1 Alarm Attachment Message Data Format
+  A.8 File Info Upload (0x1211)
+  A.9 File Data Upload
+  A.10 File Upload Complete (0x1212)
+  A.11 File Upload Complete Response (0x9212)
+  A.12 Retransmission Packet Information
+  A.13 File Naming Rules
+
+Scope
+
+This protocol specifies the data format of location additional information items in the Active Safety
+Intelligent Prevention and Control System.
+Data Example Description: The data examples in each alarm type chapter consist of two parts: -
+Additional Information Item Raw Data: Only the segment corresponding to the additional
+information ID in the 0x0200 location report message body (excluding the message header and
+common fields of the message body) - Uplink/Downlink Complete Frame Example: The complete
+JT808 message frame containing the above additional information item, starting and ending with 7E
+and processed with escape handling, where the additional information part corresponds one-to-one
+with the raw data
+
+Normative References
+
+  Road Transport Vehicle Active Safety Intelligent Prevention and Control System Technical
+  Specification Part 3: Communication Protocol
+This section summarizes the complete definitions of alarm types, distinguishing between Active
+Safety Standard Definitions and [Manufacturer Custom] Definitions.
+For alarm attachment upload process, see Appendix A Alarm Attachment Upload Process.
+Note: - Standard Definitions: Source from Road Transport Vehicle Active Safety Intelligent Prevention
+and Control System Technical Specification - [Manufacturer Custom]: internal custom extension
+types, source from historical drafts or manufacturer customizations
+Manufacturer Custom Extension Recommendation: For future new alarm/event types, it is
+recommended to use the range 0xE0~0xFF, and allocate as far back as possible (e.g., 0xE0, 0xE1).
+Reason: Custom IDs should not be too close to standard IDs. When the protocol is updated in future
+versions, it will accumulate forward from the existing base. Maintaining a skipping allocation avoids
+conflicts.
+
+  Remark: For other extension protocols or if you cannot find the required protocol definition,
+  please contact Software Technical Support Team.
+
+1 Proactive Safety Additional Information Item Format (TLV Structure)
+
+Additional information items adopt the TLV (Tag-Length-Value) structure:
+Additional Information ID (1 Byte) + Additional Information Length (1 Byte) + Additional
+Information Data (N Byte)
+
+Field                          Data Type  Description and Requirements
+
+Additional Information ID      BYTE       1~255
+Additional Information Length  BYTE       --
+Additional Information         --         Additional information definitions see Table 2-1
+
+2 Additional Information Definitions
+
+Table 2-1 Additional Information Definitions
+
+Additional      Additional Information    Description and Requirements
+Information ID  Length
+                                          Driving assistance function alarm information, see Table 3-1
+0x64            47                        Driver behavior monitoring function alarm information, see
+0x65            47                        Table 4-1
+                                          Tire status monitoring alarm information, see Table 5-1 (n is
+0x66            41+9n                     the number of tires, a single tire information block is
+                                          1+2+2+2+2=9 Byte)
+0x67            41                        Blind spot monitoring alarm information, see Table 6-1
+0x70            47                        Aggressive driving alarm information, see Table 7-1
+0xA1            100 (variable when        IPC alarm events, see Table 8-1
+                alarm/event type is
+                0x0F/0x10)
+
+3 Driving Assistance Function Alarm Information (0x64)
+
+Table 3-1 Driving Assistance Function Alarm Information Data Format
+Offset Field                 Data   Description and Requirements
+                             Type
+0 Alarm ID                          Cumulative increment from 0 in alarm order, regardless
+4 Flag Status                DWORD  of alarm type
+                             BYTE   0x00: Unavailable
+5 Alarm/Event Type                  0x01: Start flag
+                             BYTE   0x02: End flag
+                                    Standard Definitions:
+6 Alarm Level                BYTE   0x01: Forward collision warning
+                                    0x02: Lane departure warning
+7 Preceding Vehicle Speed BYTE      0x03: Too close to vehicle ahead warning
+                                    0x04: Pedestrian collision warning
+8 Preceding                  BYTE   0x05: Frequent lane change warning
+Vehicle/Pedestrian Distance         0x06: Road sign exceedance warning
+                                    0x07: Obstacle warning
+9 Deviation Type             BYTE   0x08: Driving assistance function failure warning
+                                    [Manufacturer Custom] Definitions:
+                                    0x09: Vibration alarm
+                                    0x0A: Overspeed
+                                    0x0B: Startup (ACC startup event)
+                                    0x0C: Shutdown (ACC shutdown event)
+                                    0x0D: GSensor collision alarm
+                                    0x12: Vehicle ahead moving away
+                                    0xA1: Harsh acceleration
+                                    0xA2: Harsh braking
+                                    0xA3: Harsh cornering
+                                    0xA4: Pedestrian attention
+                                    0xAC: Fuel theft
+                                    0xAD: Fuel refueling
+                                    0xAE: Custom low 2 alarm
+                                    0xAF: Rollover alarm event
+                                    0xB5: Custom high 2 alarm
+                                    0xE0: Left turn alarm
+                                    0xE1: Right turn alarm
+                                    0xE2: Custom high 1 alarm
+                                    0xE3: Custom high 4 alarm
+                                    0xE4: Custom low 1 alarm
+                                    0xE5: Door lock alarm
+                                    0x01: Level 1 alarm
+                                    0x02: Level 2 alarm
+                                    Unit: km/h, range 0~250
+                                    Only valid when alarm type is 0x01 and 0x02
+                                    Unit: 100ms, range 0~100
+                                    Only valid when alarm type is 0x01, 0x02, and 0x04
+                                    0x01: Left deviation
+                                    0x02: Right deviation
+                                    Only valid when alarm type is 0x02
+Offset Field                   Data       Description and Requirements
+
+                               Type       0x01: Speed limit sign
+                                          0x02: Height limit sign
+10 Road Sign Recognition Type BYTE        0x03: Weight limit sign
+                                          Only valid when alarm type is 0x06
+11 Road Sign Recognition Data BYTE        Recognized road sign data
+                                          Unit: km/h, range 0~250
+12 Vehicle Speed               BYTE       Altitude in meters (m)
+                                          Latitude value in degrees multiplied by 10 to the 6th
+13 Elevation                   WORD       power, accurate to 1/1,000,000 degree
+                                          Longitude value in degrees multiplied by 10 to the 6th
+15 Latitude                    DWORD      power, accurate to 1/1,000,000 degree
+                                          YY-MM-DD-hh-mm-ss (GMT+8 time)
+19 Longitude                   DWORD      See Table 3-2
+                                          See Appendix A.4
+23 Date Time                   BCD[6]
+
+29 Vehicle Status              WORD
+31 Alarm ID Number             BYTE[16]
+
+Table 3-2 Vehicle Status Bit Definitions
+
+Bit  Definition                           Description
+
+0    ACC Status                           0: Off, 1: On
+                                          0: Off, 1: On
+1    Left Turn Signal Status
+
+2    Right Turn Signal Status             0: Off, 1: On
+
+3    Wiper Status                         0: Off, 1: On
+                                          0: Not braking, 1: Braking
+4    Brake Status
+
+5    Card Insertion Status                0: Card not inserted, 1: Card inserted
+
+6~9 Reserved                              --
+                                          0: Not positioned, 1: Positioned
+10   Positioning Status
+
+11~15 Reserved                            --
+
+Scenario: Forward collision warning (0x01), start flag, level 1 alarm
+
+Field                       HEX Value                                  Description
+                             00 00 00 01
+Alarm ID                     01                                        Sequence 1
+Flag Status                  01                                        Start flag
+Alarm/Event Type             01                                        Forward collision warning
+Alarm Level                                                            Level 1 alarm
+Field                         HEX Value                             Description
+                               64
+Preceding Vehicle Speed        32                                   100 km/h
+Preceding Vehicle/Pedestrian                                        50 × 100ms = 5 seconds
+Distance
+Deviation Type                 00                                   Invalid for forward collision
+                                                                    warning
+Road Sign Recognition Type     00                                   Invalid for forward collision
+                                                                    warning
+Road Sign Recognition Data     00                                   Invalid for forward collision
+                                                                    warning
+Vehicle Speed                  64                                   100 km/h
+Elevation                      03 E8                                1000 meters
+Latitude                       01 EE 97 8F                          32,413,583 × 10° 
+                                                                    32.413583°
+Longitude                      0D F0 74 D8                          233,862,360 × 10° 
+                                                                    233.862360°
+Date Time                      26 04 22 08 30 45                    2026-04-22 08:30:45
+Vehicle Status                 00 00                                No status bits
+Alarm ID Number                54 45 53 54 30 30 31 26 04 22 08 30  --
+                              45 00 01 00
+
+Additional Information Item Raw Data:
+64 2F 00 00 00 01 01 01 01 64 32 00 00 00 64 03 E8 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54
+45 53 54 30 30 31 26 04 22 08 30 45 00 01 00
+Parsing: Additional Information ID=64 (Driving Assistance), Additional Information Length=2F (47 Byte),
+followed by 47 Byte of data content
+Complete Frame Example (Uplink): 7E 02 00 00 4D 12 34 56 78 90 12 00 01 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 03 E8 03 E8 00 00 26 04 22 08 30 45 64 2F 00 00 00 01 01 01 01 64 32 00 00 00
+64 03 E8 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31 26 04 22 08 30 45 00 01
+00 0D 7E Complete Frame Example (Platform Response): 7E 80 01 00 05 12 34 56 78 90 12 00 01
+00 01 02 00 00 0C 7E
+
+4 Driver Behavior Monitoring Function Alarm Information (0x65)
+
+Table 4-1 Driver Behavior Monitoring Function Alarm Information Data Format
+
+Offset Field                  Data   Description and Requirements
+                              Type
+0 Alarm ID                           Cumulative increment from 0 in alarm order, regardless of alarm
+                              DWORD  type
+Offset Field  Data  Description and Requirements
+
+              Type
+
+4 Flag Status BYTE 0x00: Unavailable
+                               0x01: Start flag
+                               0x02: End flag
+
+5 Alarm/Event BYTE  Standard Definitions:
+Type                0x01: Fatigue driving warning
+                    0x02: Handheld phone call warning
+                    0x03: Smoking warning
+                    0x04: Long time not looking ahead warning
+                    0x05: Driver not detected warning
+                    0x06: Both hands off steering wheel warning
+                    0x07: Driver behavior monitoring function failure warning
+                    0x08~0x0F: User defined (reserved)
+                    0x10: Auto capture event
+                    0x11: Driver change event
+                    [Manufacturer Custom] Definitions:
+                    0x0A: Seatbelt not fastened
+                    0x12: Infrared blocking sunglasses failure reminder
+                    0x13: Device occlusion failure reminder
+                    0x14: Face statistics
+                    0x15: Face cropping
+                    0x16: Card not swiped warning
+                    0x17: Driver identity recognition event
+                    0x1F: Mask not worn warning
+                    0xA3: Eye closed
+                    0xA4: Yawning
+                    0xE0: CPD alarm (child presence detection)
+
+6 Alarm Level BYTE 0x01: Level 1 alarm
+                               0x02: Level 2 alarm
+
+7 Fatigue Level BYTE Range 1~10, higher value indicates more severe fatigue
+                               Only valid when alarm type is 0x01
+
+8 Reserved    BYTE[4] Reserved
+
+12 Vehicle Speed BYTE Unit: km/h, range 0~250
+
+13 Elevation  WORD Altitude in meters (m)
+
+15 Latitude   DWORD Latitude value in degrees multiplied by 10 to the 6th power
+19 Longitude  DWORD Longitude value in degrees multiplied by 10 to the 6th power
+
+23 Date Time BCD[6] YY-MM-DD-hh-mm-ss (GMT+8 time)
+
+29 Vehicle Status WORD See Table 4-2
+31 Alarm ID Number BYTE[16] See Appendix A.4
+
+Table 4-2 Vehicle Status Bit Definitions
+Bit  Definition                Description
+
+0    ACC Status                0: Off, 1: On
+
+1    Left Turn Signal Status   0: Off, 1: On
+                               0: Off, 1: On
+2    Right Turn Signal Status
+
+3    Wiper Status              0: Off, 1: On
+
+4    Brake Status              0: Not braking, 1: Braking
+                               0: Card not inserted, 1: Card inserted
+5    Card Insertion Status
+
+6~9 Reserved                   --
+
+10   Positioning Status        0: Not positioned, 1: Positioned
+                               --
+11~15 Reserved
+
+Scenario: Fatigue driving warning (0x01), start flag, level 1 alarm, fatigue level 5
+
+Field            HEX Value                                      Description
+                  00 00 00 02
+Alarm ID          01                                            Sequence 2
+Flag Status       01                                            Start flag
+Alarm/Event                                                     Fatigue driving warning
+Type              01
+Alarm Level       05                                            Level 1 alarm
+Fatigue Level     00 00 00 00                                   Level value 5
+Reserved          32                                            Reserved
+Vehicle Speed     01 F4                                         50 km/h
+Elevation         01 EE 97 8F                                   500 meters
+Latitude          0D F0 74 D8                                   32,413,583 × 10°  32.413583°
+Longitude                                                       233,862,360 × 10° 
+                  26 04 22 08 30 45                             233.862360°
+Date Time         00 00                                         2026-04-22 08:30:45
+Vehicle Status    54 45 53 54 30 30 31 26 04 22 08 30 45 00 01  No status bits
+Alarm ID Number  00                                             --
+
+Additional Information Item Raw Data:
+65 2F 00 00 00 02 01 01 01 05 00 00 00 00 32 01 F4 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54
+45 53 54 30 30 31 26 04 22 08 30 45 00 01 00
+Complete Frame Example (Uplink): 7E 02 00 00 4D 12 34 56 78 90 12 00 02 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 01 F4 00 00 26 04 22 08 30 45 65 2F 00 00 00 02 01 01 01 05 00 00 00 00
+32 01 F4 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31 26 04 22 08 30 45 00 01
+00 17 7E Complete Frame Example (Platform Response): 7E 80 01 00 05 12 34 56 78 90 12 00 02
+00 02 02 00 00 0C 7E
+
+5 Tire Status Monitoring Alarm Information (0x66)
+
+Table 5-1 Tire Status Monitoring Alarm Information Data Format
+
+Offset Field                   Data       Description and Requirements
+                               Type
+0 Alarm ID                                Cumulative increment from 0 in alarm order, regardless of
+4 Flag Status                  DWORD      alarm type
+                                          0x00: Unavailable
+                               BYTE       0x01: Start flag
+                                          0x02: End flag
+5 Vehicle Speed                BYTE       Unit: km/h, range 0~250
+                                          Altitude in meters (m)
+6 Elevation                    WORD       Latitude value in degrees multiplied by 10 to the 6th power
+                                          Longitude value in degrees multiplied by 10 to the 6th
+8 Latitude                     DWORD      power
+                                          YY-MM-DD-hh-mm-ss (GMT+8 time)
+12 Longitude                   DWORD      See Table 5-2
+                                          Alarm ID number definition, see Appendix A.4
+16 Date Time                   BCD[6]     Number of alarm/event information items
+
+22 Vehicle Status              WORD       List format
+
+24 Alarm ID Number             BYTE[16]
+
+40 Total Alarm/Event List BYTE
+      Count
+
+41 Alarm/Event Information --
+      List
+
+Table 5-2 Vehicle Status Bit Definitions
+
+Bit  Definition                           Description
+
+0    ACC Status                           0: Off, 1: On
+                                          0: Off, 1: On
+1    Left Turn Signal Status              0: Off, 1: On
+                                          0: Off, 1: On
+2    Right Turn Signal Status             0: Not braking, 1: Braking
+                                          0: Card not inserted, 1: Card inserted
+3    Wiper Status                         --
+
+4    Brake Status
+
+5    Card Insertion Status
+
+6~9 Reserved
+Bit     Definition                             Description
+
+10      Positioning Status                     0: Not positioned, 1: Positioned
+
+11~15 Reserved                                 --
+
+Table 5-1 Tire Status Monitoring Function Alarm Information List Format
+
+Offset  Field                Data Type             Description
+
+0       Tire Alarm Position  BYTE                  Tire position number
+                             WORD                  bit0: Tire pressure (periodic report)
+1       Alarm/Event Type                           bit1: Tire pressure too high alarm
+                                                   bit2: Tire pressure too low alarm
+3       Tire Pressure        WORD                  bit3: Tire temperature too high alarm
+                                                   bit4: Sensor abnormal alarm
+5       Tire Temperature     WORD                  bit5: Tire pressure imbalance alarm
+                                                   bit6: Slow leak alarm
+7       Battery Level        WORD                  bit7: Battery level low alarm
+                                                   Unit: Kpa
+                                                   Unit: °C
+                                                   Unit: %
+
+Scenario: 1 tire, tire pressure too low alarm
+
+Field                   HEX Value                                        Description
+                         00 00 00 03
+Alarm ID                 01                                              Sequence 3
+Flag Status              32                                              Start flag
+Vehicle Speed            01 F4                                           50 km/h
+Elevation                01 EE 97 8F                                     500 meters
+Latitude                                                                 32,413,583 × 10° 
+                         0D F0 74 D8                                     32.413583°
+Longitude                                                                233,862,360 × 10° 
+                         26 04 22 08 30 45                               233.862360°
+Date Time                00 00                                           2026-04-22 08:30:45
+Vehicle Status           54 45 53 54 30 30 31 26 04 22 08 30 45          No status bits
+Alarm ID Number         00 01 00                                         --
+                         01
+Total Alarm/Event List                                                   1 tire
+Count                    01
+Tire Alarm Position                                                      Tire position 1
+Field             HEX Value                                            Description
+                   00 04
+Alarm/Event Type                                                       bit2=1: Tire pressure too low
+                   00 A0                                               alarm
+Tire Pressure      00 50                                               160 KPa
+Tire Temperature   00 64                                               80 °C
+Battery Level                                                          100%
+
+Additional Information Item Raw Data:
+66 32 00 00 00 03 01 32 01 F4 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31 26
+04 22 08 30 45 00 01 00 01 01 00 04 00 A0 00 50 00 64
+Total length: 41 + 9 = 50 Byte (0x66 length field = 0x32)
+Complete Frame Example (Uplink): 7E 02 00 00 50 12 34 56 78 90 12 00 03 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 01 F4 00 00 26 04 22 08 30 45 66 32 00 00 00 03 01 32 01 F4 01 EE 97 8F
+0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31 26 04 22 08 30 45 00 01 00 01 01 00 04 00 A0
+00 50 00 64 81 7E Complete Frame Example (Platform Response): 7E 80 01 00 05 12 34 56 78 90
+12 00 03 00 03 02 00 00 0C 7E
+
+6 Blind Spot Monitoring Alarm Information (0x67)
+
+Table 6-1 Blind Spot Monitoring Function Alarm Definition Data Format
+
+Offset Field      Data       Description and Requirements
+
+                  Type
+
+0 Alarm ID        DWORD Cumulative increment from 0 in alarm order, regardless of alarm
+                           type
+
+4 Flag Status BYTE 0x00: Unavailable
+                               0x01: Start flag
+                               0x02: End flag
+
+5 Alarm/Event BYTE           Standard Definitions:
+Type                         0x01: Rear approach warning
+                             0x02: Left rear approach warning
+                             0x03: Right rear approach warning
+                             [Manufacturer Custom] Definitions:
+                             0x04: Front approach warning (IBAMSA)
+                             0xE0: Camera occlusion
+
+6 Vehicle Speed BYTE Unit: km/h, range 0~250
+
+7 Elevation       WORD Altitude in meters (m)
+
+9 Latitude        DWORD Latitude value in degrees multiplied by 10 to the 6th power
+
+13 Longitude DWORD Longitude value in degrees multiplied by 10 to the 6th power
+
+17 Date Time BCD[6] YY-MM-DD-hh-mm-ss (GMT+8 time)
+
+23 Vehicle Status WORD See Table 6-2
+Offset Field       Data        Description and Requirements
+                   Type
+
+25 Alarm ID Number BYTE[16] See Appendix A.4
+
+Table 6-2 Vehicle Status Bit Definitions
+
+Bit  Definition                           Description
+
+0    ACC Status                           0: Off, 1: On
+
+1    Left Turn Signal Status              0: Off, 1: On
+
+2    Right Turn Signal Status             0: Off, 1: On
+
+3    Wiper Status                         0: Off, 1: On
+
+4    Brake Status                         0: Not braking, 1: Braking
+
+5    Card Insertion Status                0: Card not inserted, 1: Card inserted
+
+6~9 Reserved                              --
+
+10   Positioning Status                   0: Not positioned, 1: Positioned
+
+11~15 Reserved                            --
+
+Scenario: Rear approach warning (0x01), start flag
+
+Field            HEX Value                                      Description
+                  00 00 00 04
+Alarm ID          01                                            Sequence 4
+Flag Status       01                                            Start flag
+Alarm/Event                                                     Rear approach warning
+Type              32
+Vehicle Speed     01 F4                                         50 km/h
+Elevation         01 EE 97 8F                                   500 meters
+Latitude          0D F0 74 D8                                   32,413,583 × 10°  32.413583°
+Longitude                                                       233,862,360 × 10° 
+                  26 04 22 08 30 45                             233.862360°
+Date Time         00 00                                         2026-04-22 08:30:45
+Vehicle Status    54 45 53 54 30 30 31 26 04 22 08 30 45 00 01  No status bits
+Alarm ID Number  00                                             --
+
+Additional Information Item Raw Data:
+67 29 00 00 00 04 01 01 32 01 F4 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31
+26 04 22 08 30 45 00 01 00
+Complete Frame Example (Uplink): 7E 02 00 00 47 12 34 56 78 90 12 00 04 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 01 F4 00 00 26 04 22 08 30 45 67 29 00 00 00 04 01 01 32 01 F4 01 EE 97
+8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31 26 04 22 08 30 45 00 01 00 1D 7E
+Complete Frame Example (Platform Response): 7E 80 01 00 05 12 34 56 78 90 12 00 04 00 04 02
+00 00 0C 7E
+
+7 Aggressive Driving Alarm Information (0x70)
+
+Table 7-1 Aggressive Driving Alarm Definition Data Format
+
+Offset Field          Data      Description and Requirements
+                      Type
+0 Alarm ID                      Cumulative increment from 0 in alarm order, regardless of
+4 Flag Status         DWORD     alarm type
+                      BYTE      0x00: Unavailable
+5 Alarm/Event Type              0x01: Start flag
+                      BYTE      0x02: End flag
+6 Alarm Time                    Standard Definitions:
+      Threshold       WORD      0x01: Harsh acceleration warning
+                      WORD      0x02: Harsh braking warning
+8 Alarm Threshold 1             0x03: Harsh cornering warning
+                      WORD      0x04: Idle warning
+10 Alarm Threshold 2            0x05: Abnormal shutdown warning
+                      BYTE      0x06: Neutral coasting warning
+12 Vehicle Speed      WORD      0x07: Engine overspeed warning
+13 Elevation          DWORD     [Manufacturer Custom] Definitions:
+15 Latitude           DWORD     0xE0: Brake alarm
+19 Longitude          BCD[6]    Unit: seconds
+23 Date Time          WORD
+29 Vehicle Status     BYTE[16]  When alarm type is 0x01~0x03:
+31 Alarm ID Number              Alarm acceleration threshold, unit: 1/100g
+                                When alarm type is 0x04~0x07:
+                                Alarm vehicle speed threshold, unit: km/h
+                                When alarm type is 0x01~0x03: Reserved
+                                When alarm type is 0x04~0x07:
+                                Alarm engine speed threshold, unit: RPM
+                                Unit: km/h, range 0~250
+                                Altitude in meters (m)
+                                Latitude value in degrees multiplied by 10 to the 6th power
+                                Longitude value in degrees multiplied by 10 to the 6th power
+                                YY-MM-DD-hh-mm-ss (GMT+8 time)
+                                See Table 7-2
+                                See Appendix A.4
+Table 7-2 Vehicle Status Bit Definitions
+
+Bit        Definition                     Description
+
+0          ACC Status                     0: Off, 1: On
+
+1          Left Turn Signal Status        0: Off, 1: On
+                                          0: Off, 1: On
+2          Right Turn Signal Status
+
+3          Wiper Status                   0: Off, 1: On
+
+4          Brake Status                   0: Not braking, 1: Braking
+                                          0: Card not inserted, 1: Card inserted
+5          Card Insertion Status
+
+6~9 Reserved                              --
+
+10         Positioning Status             0: Not positioned, 1: Positioned
+                                          --
+11~15 Reserved
+
+Scenario: Harsh acceleration warning (0x01), start flag, time threshold 2 seconds,
+acceleration threshold 1.5g
+
+Field              HEX Value                                   Description
+                    00 00 00 05
+Alarm ID            01                                         Sequence 5
+Flag Status         01                                         Start flag
+Alarm/Event Type    00 02                                      Harsh acceleration warning
+Alarm Time                                                     2 seconds
+Threshold           00 96
+Alarm Threshold 1   00 00                                      150 × 1/100g = 1.5g
+Alarm Threshold 2   32                                         Reserved
+Vehicle Speed       01 F4                                      50 km/h
+Elevation           01 EE 97 8F                                500 meters
+Latitude                                                       32,413,583 × 10° 
+                                                               32.413583°
+Longitude              0D F0 74 D8                             233,862,360 × 10° 
+                                                               233.862360°
+Date Time           26 04 22 08 30 45                          2026-04-22 08:30:45
+Vehicle Status                                                 No status bits
+Alarm ID Number     00 00                                      --
+                    54 45 53 54 30 30 31 26 04 22 08 30 45 00
+                   01 00
+
+Additional Information Item Raw Data:
+70 2F 00 00 00 05 01 01 00 02 00 96 00 00 32 01 F4 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54
+45 53 54 30 30 31 26 04 22 08 30 45 00 01 00
+Complete Frame Example (Uplink): 7E 02 00 00 4D 12 34 56 78 90 12 00 05 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 01 F4 00 00 26 04 22 08 30 45 70 2F 00 00 00 05 01 01 00 02 00 96 00 00
+32 01 F4 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 00 00 54 45 53 54 30 30 31 26 04 22 08 30 45 00 01
+00 92 7E Complete Frame Example (Platform Response): 7E 80 01 00 05 12 34 56 78 90 12 00 05
+00 05 02 00 00 0C 7E
+
+8 IPC Alarm Events (0xA1)
+
+Additional Information ID: 0xA1
+Additional Information Length: 100 Byte (variable when alarm/event type is 0x0F/0x10, see the
+reserved field extension definition below)
+Table 8-1 IPC Alarm Event Data Format
+
+Offset Field   Length    Description and Requirements
+
+0 Alarm ID     DWORD     Cumulative increment from 0 in alarm order,
+                         regardless of alarm type
+4 Flag Status  BYTE      0x00: Unavailable
+                         0x01: Start flag
+5 Alarm/Event BYTE       0x02: End flag
+      Type               0x01: Motion detection
+                         0x02: Area alert
+6 Latitude     DWORD     0x03: Sound anomaly
+10 Longitude   DWORD     0x04: Human detection
+14 Date Time   BCD[6]    0x05: Face detection
+20 Alarm ID    BYTE[16]  0x06: Vehicle detection
+                         0x07: Face recognition
+      Number             0x08: Collision
+                         0x09: Alcohol test normal
+                         0x0A: Alcohol test incomplete
+                         0x0B: Drinking driving
+                         0x0C: Drunk driving
+                         0x0D: Refuse alcohol test
+                         0x0F: Driver identification
+                         0x10: Driver change
+                         0xE0: Fire and smoke detection
+                         --
+                         --
+                         YY-MM-DD-hh-mm-ss (GMT+8 time)
+                         Alarm ID number definition, see Appendix A.4
+Offset Field             Length               Description and Requirements
+
+36 Night Vision BYTE                          0x01: Day
+      Mode                                    0x02: B&W night vision
+                                              0x03: Low light full color
+                                              0x04: Smart full color
+
+37 Reserved Field 63 bytes (variable when Extended definition based on alarm type
+                    0x0F/0x10)
+
+Reserved Field Extension Definition (when alarm type = 0x08~0x0C):
+
+Offset Field                     Description
+
+0 Extension Type                 0x08: License plate content
+                                 0x09~0x0C: Alcohol concentration
+
+-- License Plate Content When extension type = 0x08, represents license plate content
+
+-- Alcohol Concentration When extension type = 0x09~0x0C:
+                            byte[0]: Alcohol test mode (1: Active; 2: Passive; 4: Refuse test)
+                            byte[1]: Alcohol concentration string length, max 30
+                            byte[2-31]: ASCII string value + unit
+
+Reserved Field Extension Definition (when alarm/event type = 0x0F/0x10):
+When the alarm/event type is 0x0F (driver identification) or 0x10 (driver change), the additional
+information length is no longer fixed at 100 Byte. The reserved field is extended according to the
+following structure (current face information block), with the length calculated based on actual content
+(may exceed 63 Byte):
+
+Offset  Field                    Data         Description
+
+                                 Type
+
+0       Current Face ID Length BYTE k, max 4
+
+1       Current Face ID          String[k] Face ID string (e.g., "0001"), UTF-8 encoded, length
+                                          specified by the current face ID length field
+
+1+k Current Driver Identifier BYTE n, max 32
+        Length
+
+2+k Current Driver Identifier String[n] Driver identifier (e.g., qualification certificate number,
+                                     driver name, etc.), UTF-8 encoded
+
+2+k+n Comparison Result BYTE 0: Success
+                                     1: Failure
+                                     Judgment rule: fill in 0 (success) when face score  score
+                                     threshold, otherwise fill in 1 (failure)
+
+3+k+n Face Score                 BYTE Range 1~100
+
+4+k+n Score Threshold            BYTE Range 1~100, device configuration item, the minimum
+                                          score for a successful comparison
+Offset   Field                     Data        Description
+                                   Type
+
+5+k+n Current Face Extension BYTE              m, max 64
+        Field Length
+
+6+k+n Current Face Extension       String[m] UTF-8 encoded string
+        Field                      BYTE 0: Ignition comparison
+
+6+k+n+m Comparison Type                     1: Periodic comparison
+
+Only when alarm/event type = 0x10 (driver change), the previous face information block is
+appended after the comparison type:
+
+Offset          Field                    Data        Description
+
+                                         Type
+
+7+k+n+m         Previous Face ID BYTE k2, max 4
+                Length
+
+8+k+n+m         Previous Face ID         String[k2] Same as current face ID, UTF-8 encoded, length
+8+k+n+m+k2      Previous Driver                   specified by the previous face ID length field
+                Identifier Length
+                                         BYTE n2, max 32
+
+9+k+n+m+k2      Previous Driver          String[n2]  Same as current driver identifier, UTF-8 encoded
+9+k+n+m+k2+n2   Identifier                           m2, max 64
+
+                Previous Face            BYTE
+                Extension Field Length
+
+10+k+n+m+k2+n2 Previous Face             String[m2] UTF-8 encoded string
+              Extension Field
+
+Length Calculation: - Alarm/event type=0x0F: Additional information length = 37 + 7 + k + n + m (k4,
+n32, m64), max 144 Byte - Alarm/event type=0x10: Additional information length = 37 + 10 + k + k2 +
+n + n2 + m + m2 (k, k24, n, n232, m, m264), max 247 Byte - The total length is limited by the
+additional information length field (1 Byte), not exceeding 255 Byte
+Scenario: Human detection (0x04), day night vision mode
+
+Field           HEX Value                                   Description
+                 00 00 00 06
+Alarm ID         01                                         Sequence 6
+Flag Status      04                                         Start flag
+Alarm/Event                                                 Human detection
+Type             01 EE 97 8F
+Latitude         0D F0 74 D8                                32,413,583 × 10°  32.413583°
+Longitude        26 04 22 08 30 45                          233,862,360 × 10°  233.862360°
+Date Time                                                   2026-04-22 08:30:45
+Field           HEX Value  Description
+
+Alarm ID        54 45 53 54 30 30 31 26 04 22 08 30 --
+Number
+                45 00 01 00
+
+Night Vision     01        Day
+Mode                       Not extended for human detection, 63
+Reserved Field  63 × 00    bytes reserved
+
+Additional Information Item Raw Data:
+A1 64 00 00 00 06 01 04 01 EE 97 8F 0D F0 74 D8 26 04 22 08 30 45 54 45 53 54 30 30 31 26 04 22 08 30
+45 00 01 00 01 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+Complete Frame Example (Uplink): 7E 02 00 00 82 12 34 56 78 90 12 00 06 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 00 00 00 00 26 04 22 08 30 45 A1 64 00 00 00 06 01 04 01 EE 97 8F 0D F0
+74 D8 26 04 22 08 30 45 54 45 53 54 30 30 31 26 04 22 08 30 45 00 01 00 01 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 65 7E Complete Frame Example
+(Platform Response): 7E 80 01 00 05 12 34 56 78 90 12 00 06 00 06 02 00 00 0C 7E
+Scenario: Driver identification (0x0F), first identification at vehicle startup, ignition
+comparison, comparison successful
+
+Field                      HEX Value                             Description
+                            00 00 00 07
+Alarm ID                    01                                   Sequence 7
+Flag Status                 0F                                   Start flag
+Alarm/Event Type            01 EE 97 8F                          Driver identification
+Latitude                                                         32,413,583 × 10° 
+                            0D F0 74 D8                          32.413583°
+Longitude                                                        233,862,360 × 10° 
+                            26 09 02 08 30 45                    233.862360°
+Date Time                   54 45 53 54 30 30 31 26 09 02 08 30  2026-09-02 08:30:45
+Alarm ID Number            45 00 01 00                           --
+                            01
+Night Vision Mode           04                                   Day
+Current Face ID Length      30 30 30 31                          k=4
+Current Face ID             04                                   "0001" (UTF-8)
+Current Driver Identifier                                        n=4
+Length                      54 45 53 54
+Current Driver Identifier                                        "TEST" (UTF-8)
+Field                         HEX Value                             Description
+
+Comparison Result             00                                    Success (score 100 
+                                                                    threshold 50)
+Face Score                    64                                    100
+                                                                    50
+Score Threshold               32
+
+Current Face Extension Field  04                                    m=4
+Length
+Current Face Extension Field  56 31 2E 30                           "V1.0" (UTF-8)
+Comparison Type               00                                    Ignition comparison
+
+Additional Information Item Raw Data:
+A1 38 00 00 00 07 01 0F 01 EE 97 8F 0D F0 74 D8 26 09 02 08 30 45 54 45 53 54 30 30 31 26 09 02 08 30
+45 00 01 00 01 04 30 30 30 31 04 54 45 53 54 00 64 32 04 56 31 2E 30 00
+Parsing: Additional Information ID=A1, Additional Information Length=38 (56 Byte) = Common fields 37
+Byte + Current face information block 19 Byte (7+k+n+m, k=4, n=4, m=4)
+Complete Frame Example (Uplink): 7E 02 00 00 56 12 34 56 78 90 12 00 07 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 00 00 00 00 26 09 02 08 30 45 A1 38 00 00 00 07 01 0F 01 EE 97 8F 0D F0
+74 D8 26 09 02 08 30 45 54 45 53 54 30 30 31 26 09 02 08 30 45 00 01 00 01 04 30 30 30 31 04 54 45 53
+54 00 64 32 04 56 31 2E 30 00 F7 7E Complete Frame Example (Platform Response): 7E 80 01 00 05
+12 34 56 78 90 12 00 07 00 07 02 00 00 0C 7E
+Scenario: Driver change (0x10), a different driver identified from before, ignition comparison,
+
+comparison successful
+
+Field                         HEX Value                             Description
+                               00 00 00 08
+Alarm ID                       01                                   Sequence 8
+Flag Status                    10                                   Start flag
+Alarm/Event Type               01 EE 97 8F                          Driver change
+Latitude                                                            32,413,583 × 10° 
+                               0D F0 74 D8                          32.413583°
+Longitude                                                           233,862,360 × 10° 
+                               26 09 02 08 30 45                    233.862360°
+Date Time                      54 45 53 54 30 30 31 26 09 02 08 30  2026-09-02 08:30:45
+Alarm ID Number               45 00 01 00                           --
+                               01
+Night Vision Mode              04                                   Day
+Current Face ID Length         30 30 30 32                          k=4
+Current Face ID                                                     "0002" (UTF-8)
+Field                          HEX Value    Description
+
+Current Driver Identifier      04           n=4
+Length                         57 41 4E 47  "WANG" (UTF-8)
+Current Driver Identifier
+
+Comparison Result              00           Success (score 90 
+                                            threshold 80)
+Face Score                     5A           90
+
+Score Threshold                50           80
+
+Current Face Extension Field   04           m=4
+Length                         56 32 2E 30  "V2.0" (UTF-8)
+Current Face Extension Field
+
+Comparison Type                00           Ignition comparison
+
+Previous Face ID Length        04           k2=4
+
+Previous Face ID               30 30 30 31  "0001" (UTF-8)
+
+Previous Driver Identifier     04           n2=4
+Length                         54 45 53 54  "TEST" (UTF-8)
+Previous Driver Identifier
+
+Previous Face Extension Field  04           m2=4
+Length                         56 31 2E 30  "V1.0" (UTF-8)
+Previous Face Extension Field
+
+Additional Information Item Raw Data:
+A1 47 00 00 00 08 01 10 01 EE 97 8F 0D F0 74 D8 26 09 02 08 30 45 54 45 53 54 30 30 31 26 09 02 08 30
+45 00 01 00 01 04 30 30 30 32 04 57 41 4E 47 00 5A 50 04 56 32 2E 30 00 04 30 30 30 31 04 54 45 53 54
+04 56 31 2E 30
+Parsing: Additional Information ID=A1, Additional Information Length=47 (71 Byte) = Common fields 37
+Byte + Extended content 34 Byte (Current face information block 19 Byte + Previous face information
+block 15 Byte)
+Complete Frame Example (Uplink): 7E 02 00 00 65 12 34 56 78 90 12 00 08 00 00 00 00 00 00 00 00
+01 EE 97 8F 0D F0 74 D8 01 F4 00 00 00 00 26 09 02 08 30 45 A1 47 00 00 00 08 01 10 01 EE 97 8F 0D F0
+74 D8 26 09 02 08 30 45 54 45 53 54 30 30 31 26 09 02 08 30 45 00 01 00 01 04 30 30 30 32 04 57 41 4E
+47 00 5A 50 04 56 32 2E 30 00 04 30 30 30 31 04 54 45 53 54 04 56 31 2E 30 9B 7E Complete Frame
+Example (Platform Response): 7E 80 01 00 05 12 34 56 78 90 12 00 08 00 08 02 00 00 0C 7E
+Appendix A Alarm Attachment Upload Process
+
+A.1 Process Overview
+
+Alarm attachment upload is the core business process in the Active Safety Intelligent Prevention and
+Control System, used to upload alarm scene attachments (pictures, audio, video, text, etc.) generated
+by the terminal to the platform attachment server.
+This process involves three participants: Terminal, Platform (JT808 Server), and Attachment
+Server.
+
+A.2 Process Phases
+
+Phase             Participant        Message          Description
+
+1. Alarm Report   Terminal           0x0200 (with     After detecting an alarm, the terminal
+                  Platform           additional info  reports location information with alarm
+2. Command                           0x64~0x70)       info
+Delivery          Platform           0x9208           After receiving alarm with attachment,
+                  Terminal                            platform delivers attachment upload
+                                                      command
+3. Terminal       Terminal           0x0001 (General  Terminal responds after receiving
+Response          Platform           Response)        command
+4. Server         Terminal           TCP Connection   Terminal connects to attachment server
+Connection        Attachment Server                   based on IP and port in command
+5. Attachment     Terminal           0x1210           Report alarm number, attachment count
+Info Report       Attachment Server                   and list
+6. File Info      Terminal           0x1211           Report file name, type, size for each file
+Report            Attachment Server
+7. File Data      Terminal           Stream data      Fragment upload file data, default
+Upload            Attachment Server  (0x30316364)     64KB/fragment
+8. File Complete  Terminal           0x1212           Sent after single file transmission is
+Report            Attachment Server                   complete
+9. Server         Attachment Server  0x9212           If retransmission needed, terminal re-
+Response           Terminal                           uploads missing packets
+10. Disconnect    Terminal           --               Terminal actively disconnects after all files
+                  Attachment Server                   are sent
+A.3 Sequence Diagram            Platform                                                                            Attachment Server
+
+                      Terminal                                                                                                 6
+                                                                                                                               8
+      1                                Phase 1: Alarm Report                                                                  11
+             0x0200 Location Information (with 0x64~0x70 additional info)                                           Attachment Server
+      3
+                       Phase 2: Platform Delivers Upload Command
+      4          0x9208 File Upload Command (IP, Port, Alarm Number)
+      5
+loop                                                                                                             2
+      7                            0x0001 General Response
+       loop
+      9                                         Phase 3: Terminal and Attachment Server Interaction
+     10                                                                TCP Connection
+   alt
+                                      0x1210 Alarm Attachment Info (Alarm ID Number, Attachment List)
+                                                                 0x8001 General Response
+                                                                       [For Each Attachment File]
+
+                                                          0x1211 File Info (Name, Type, Size)
+                                                                 0x8001 General Response
+                                                                [Fragment Upload (64KB/fragment)]
+
+                                                      Stream Data (Frame Header 0x30316364)
+
+                                                               0x1212 File Upload Complete
+                                                     0x9212 Upload Result (Complete/Retransmit)
+
+                                                                        [Retransmission Needed]
+                                                             Re-upload missing data packets
+
+    12                          Actively Disconnect
+Terminal                                                              Platform
+A.3.1 Vehicle Status Data Recording File
+
+The vehicle status data recording file is a binary file that records vehicle status data in continuous data
+blocks. The data block format is as follows:
+
+Offset Field     Data  Description and Requirements
+
+                 Type
+
+0 Total Data DWORD Total number of data blocks in the recording file
+      Block Count
+
+4 Current Data DWORD Current data block number in the recording file
+      Block Number
+
+8 Alarm Flag DWORD Reference JT808 definition
+
+12 Vehicle Status DWORD Reference JT808 definition
+
+16 Latitude      DWORD Latitude value in degrees multiplied by 10 to the 6th power, accurate to
+                         1/1,000,000 degree
+
+20 Longitude     DWORD Longitude value in degrees multiplied by 10 to the 6th power, accurate
+                         to 1/1,000,000 degree
+
+24 Satellite     WORD Satellite altitude in meters (m)
+      Elevation
+
+26 Satellite Speed WORD 1/10km/h
+
+28 Satellite     WORD 0-359, North is 0, clockwise
+      Direction
+
+30 Time          BCD[6] YY-MM-DD-hh-mm-ss (GMT+8 time)
+
+36 X-axis        WORD In g multiplied by 10 to the 2nd power, accurate to 1/100 g
+Acceleration
+
+38 Y-axis        WORD In g multiplied by 10 to the 2nd power, accurate to 1/100 g
+Acceleration
+
+40 Z-axis        WORD In g multiplied by 10 to the 2nd power, accurate to 1/100 g
+Acceleration
+
+42 X-axis Angular WORD In degrees per second multiplied by 10 to the 2nd power, accurate to
+Velocity               1/100 degree per second
+
+44 Y-axis Angular WORD In degrees per second multiplied by 10 to the 2nd power, accurate to
+Velocity               1/100 degree per second
+
+46 Z-axis Angular WORD In degrees per second multiplied by 10 to the 2nd power, accurate to
+Velocity               1/100 degree per second
+
+48 Pulse Speed WORD 1/10km/h
+
+50 OBD Speed WORD 1/10km/h
+Offset Field   Data  Description and Requirements
+
+               Type
+
+52 Gear Status BYTE 0: Neutral
+                           1-9: Gear
+                           10: Reverse
+                           11: Park
+
+53 Accelerator BYTE Range 1-100, unit: %
+      Pedal Position
+
+54 Brake Pedal BYTE Range 1-100, unit: %
+      Position
+
+55 Brake Status BYTE 0: No brake
+                           1: Brake
+
+56 Engine Speed WORD Unit: RPM
+
+58 Steering Wheel WORD Angle turned by steering wheel, clockwise is positive, counterclockwise
+Angle                is negative
+
+60 Turn Signal BYTE 0: No turn signal
+Status               1: Left turn signal
+                     2: Right turn signal
+
+61 Reserved BYTE[2] --
+
+63 Check Bit   BYTE Accumulated sum from the first byte to the byte before the check bit,
+                       then take the low 8 bits of the accumulated sum as the check code
+                       (embedded check within the vehicle status data recording file, different
+                       from the XOR check of JT808 communication frames)
+
+A.4 Alarm ID Number Format
+
+The alarm ID number is the unique identifier for an alarm event, used to associate an alarm with its
+attachments. The alarm ID number format is as follows:
+
+Offset Field   Data     Description and Requirements
+
+0 Terminal ID  Type
+
+7 Time         BYTE[7] 7 bytes, composed of uppercase letters and numbers, padded with
+13 Sequence             0x00 if less than 7 bytes
+
+      Number   BCD[6] YY-MM-DD-hh-mm-ss (GMT+8 time)
+14 Attachment
+               BYTE Sequence number for alarms at the same time point, cumulative
+      Count             increment from 0
+15 Reserved
+               BYTE Number of attachments associated with this alarm
+
+               BYTE --
+A.5 Message Definition Summary
+
+Message  Name                Direction           Message    Description
+ID                                               Type
+         Location            TerminalPlatform               With alarm additional info
+0x0200   Information Report                      Signaling  (0x64~0x70)
+0x9208   File Upload         PlatformTerminal    Data       Deliver attachment server
+0x1210   Command                                 Signaling  address and alarm number
+0x1211   Alarm Attachment    TerminalAttachment  Data       Report attachment list
+0x1212   Info                Server              Signaling  Report single file info
+0x9212   File Info Upload    TerminalAttachment  Data       Single file transmission complete
+                             Server              Signaling  Upload result/retransmission list
+0x0001   File Upload         TerminalAttachment  Data
+         Complete            Server              Signaling  General acknowledgment
+         File Upload         Attachment          Data       response
+         Complete            ServerTerminal      Signaling  Fragment upload of file data (not
+         Response                                Data       wrapped in JT808 message
+         General Response    TerminalPlatform               header/checksum)
+                                                 Signaling
+--       File Data Stream TerminalAttachment     Data
+         (Frame Header Server                    Stream
+         0x30316364)                             Data
+
+A.6 Attachment Server Address Information (0x9208)
+
+Offset Field                 Data      Description and Requirements
+                             Type
+0 Attachment Server IP                 Length k
+      Address Length         BYTE
+                                       Server IP address
+1 Attachment Server IP       STRING    Server port number when using TCP transmission
+      Address
+                             WORD      Server port number when using UDP transmission
+1+k Attachment Server Port
+      (TCP)                  WORD      Alarm ID number definition (consistent with the alarm ID
+                                       number in the 0x0200 additional information)
+3+k Attachment Server Port   BYTE[16]  Unique number assigned by platform for the alarm
+      (UDP)                            --
+                             BYTE[32]
+5+k Alarm ID Number          BYTE[16]
+
+21+k Alarm Number
+53+k Reserved
+A.7 Alarm Attachment Information (0x1210)
+
+Offset Field       Data        Description and Requirements
+
+                   Type
+
+0 Terminal ID      BYTE[7] Composed of uppercase letters and numbers, padded with 0x00 if
+                            less than 7 bytes
+
+7 Alarm ID Number BYTE[16] Alarm ID number
+23 Alarm Number BYTE[32] Unique alarm number assigned by platform
+
+55 Info Type       BYTE 0x00: Normal alarm file info
+                            0x01: Retransmission alarm file info
+
+56 Attachment BYTE             Number of attachments associated with the alarm
+      Count                    See A.7.1 Alarm Attachment Message Data Format in this protocol
+
+57 Attachment Info --
+      List
+
+Notes: 1. When the connection between the terminal and the attachment server is abnormally
+disconnected during the alarm attachment upload process, after the connection is restored, the
+terminal needs to resend the alarm attachment information message. The attachment files in the
+message are those that were not uploaded and not completed before the disconnection. 2. The
+"Offset" in A.7.1 is the relative offset within each list item (i.e., each attachment item starts from 0),
+not the absolute offset of the message body.
+
+A.7.1 Alarm Attachment Message Data Format
+
+Offset  Field                  Data Type   Description and Requirements
+
+0       File Name Length       BYTE        Length k
+                               STRING      File name string
+1       File Name              DWORD       Size of the current file
+
+1+k File Size
+
+A.8 File Info Upload (0x1211)
+
+Offset  Field                  Data Type   Description and Requirements
+
+0       File Name Length       BYTE        File name length I
+                               STRING      File name
+1       File Name              BYTE        0x00: Picture
+                                           0x01: Audio
+1+I File Type                  DWORD       0x02: Video
+                                           0x03: Text
+2+I File Size                              0x04: Other
+                                           Size of the current uploaded file
+A.9 File Data Upload
+
+Message Type: Stream Data Message (not wrapped in JT808 message header/checksum/escape
+processing)
+After the terminal sends the file info upload message and receives a response, it sends file data to the
+attachment server. The payload package format is defined as follows:
+
+Offset Field        Data Type Description and Requirements
+
+0 Frame Header DWORD Fixed to 0x30 0x31 0x63 0x64
+
+4 File Name BYTE[50] File name
+54 Data Offset DWORD Current transmission file data offset
+
+58 Data Length DWORD Payload data length
+
+62 Data Body BYTE[n] Default length 64K, if file is less than 64K then actual length
+
+Note: When the attachment server receives the file stream reported by the terminal, it does not need to
+respond.
+
+A.10 File Upload Complete (0x1212)
+
+Offset  Field             Data Type          Description and Requirements
+
+0       File Name Length  BYTE               I
+                          STRING             File name
+1       File Name         BYTE               0x00: Picture
+                                             0x01: Audio
+1+I File Type             DWORD              0x02: Video
+                                             0x03: Text
+2+I File Size                                0x04: Other
+                                             Size of the current uploaded file
+
+A.11 File Upload Complete Response (0x9212)
+
+Offset Field              Data       Description and Requirements
+
+0 File Name Length        Type
+1 File Name
+1+I File Type             BYTE I
+
+2+I Upload Result         STRING File name
+
+                          BYTE 0x00: Picture
+                                   0x01: Audio
+                                   0x02: Video
+                                   0x03: Text
+                                   0x04: Other
+
+                          BYTE 0x00: Complete
+                                   0x01: Retransmission needed
+Offset Field                         Data  Description and Requirements
+
+                                     Type  Number of packets needing retransmission, 0 if none
+                                           See A.12 Retransmission Packet Information in this
+3+I Retransmission Packet BYTE             protocol
+      Count
+
+4+I Retransmission Packet List --
+
+A.12 Retransmission Packet Information
+
+Offset      Field               Data Type  Description and Requirements
+
+0           Data Offset         DWORD      Offset of data needing retransmission in the file
+                                DWORD      Length of data needing retransmission
+4           Data Length
+
+A.13 File Naming Rules
+
+Attachment file name naming format:
+.
+
+Field              Description
+
+File Type 00: Picture; 01: Audio; 02: Video; 03: Text; 04: Other
+
+Channel            0~37: JT/T 1076 video channel; 64: Driving assistance module; 65: Driver behavior monitoring
+Number             module; 0: Not related to channel
+Alarm Type         Composed of peripheral ID and module alarm type, e.g., forward collision warning is "6401"
+
+Sequence           Sequence number to distinguish files of the same channel and type
+Number
+
+Alarm Number Unique number assigned by platform for the alarm
+Extension jpg/png/wav/h264/mp4/bin
+
+File Name Example:
+00_64_6401_001_20260422001.jpg
+Means: Picture_Driving assistance channel_Forward collision alarm_Sequence 1_Alarm number
+20260422001
+

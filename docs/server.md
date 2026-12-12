@@ -1,41 +1,59 @@
 # Servidor HTTP
 
-API pública para o app mobile e a web. Fica entre o app e a plataforma BSJ: guarda a chave da plataforma, faz login próprio e controla quem vê qual câmera. É genérico em `CameraProvider`, então na fase 2 a plataforma pode ser trocada por um servidor JT808/JT1078 próprio.
+API pública para o app mobile e a web. Fica entre o app e a plataforma BSJ: guarda a chave da plataforma e entrega só o que o usuário pode ver. É genérico em `CameraProvider`, então na fase 2 a plataforma pode ser trocada por um servidor JT808/JT1078 próprio.
+
+## Escopo (fase 1)
+
+Na fase 1 a **plataforma BSJ é a fonte de verdade** de usuários e câmeras, e este servidor só repassa e traduz. Ele **não guarda nada**: não tem banco de dados, não cadastra usuários, câmeras ou veículos, e não tem rota nem comando para isso. O cadastro é feito no painel da BSJ.
+
+Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e usuários próprios.
 
 ## Configuração (variáveis de ambiente)
 
 | Variável | Obrigatória | Padrão | Função |
 |---|---|---|---|
-| `BSJ_API_KEY` | sim (para `serve`) | | Chave da API da plataforma. Nunca vai para o repositório nem para o app |
-| `JWT_SECRET` | sim (para `serve`) | | Segredo que assina os tokens. Mínimo de 32 caracteres |
+| `BSJ_API_KEY` | sim | | Chave da API da plataforma. Nunca vai para o repositório nem para o app |
+| `AUTH_JWT_KEY` ou `AUTH_JWT_KEY_FILE` | sim (um dos dois) | | Chave que valida os tokens: chave **pública** em PEM (RS256, ES256) ou segredo (HS256, mínimo de 32 caracteres). Com `_FILE`, o caminho do arquivo |
+| `AUTH_JWT_ALG` | não | `RS256` | `RS256`, `ES256` ou `HS256` (não recomendado) |
+| `AUTH_JWT_ISSUER` | não | | Se definido, o token precisa trazer este `iss` |
+| `AUTH_JWT_AUDIENCE` | não | | Se definido, o token precisa trazer este `aud` |
+| `ACCESS_CACHE_TTL_SECS` | não | `60` | Quanto tempo a lista de câmeras de um usuário fica em cache. `0` desliga |
 | `BIND_ADDR` | não | `127.0.0.1:3000` | Endereço e porta do servidor |
-| `DATABASE_URL` | não | `sqlite://eh80.db` | Banco SQLite |
-| `JWT_TTL_SECS` | não | `3600` | Validade do token de login |
 | `BSJ_BASE_URL` | não | `https://y.gpstracktech.com/api` | Troca o endereço da plataforma (testes) |
-| `EH80_PASSWORD` | não | | Senha para `create-user`. Se faltar, o programa pergunta |
 
-## Comandos
+Para subir: `cargo run` (ou `cargo run -- serve`).
 
-```powershell
-cargo run -- create-user rafa          # cria usuário (senha com 12+ caracteres)
-cargo run -- grant rafa 01234567890    # dá acesso à câmera (ID com letras e números)
-cargo run -- serve                     # sobe o servidor (também é o padrão)
-```
+## Identidade: o token
 
-A senha nunca vai na linha de comando, para não ficar no histórico do shell.
+O app manda `Authorization: Bearer <token>`. O servidor confere a assinatura e a validade (`exp`) e usa o campo `sub` como **ID do usuário na BSJ** (número).
+
+- Só o algoritmo configurado é aceito, para impedir trocar RS256 por HS256 usando a chave pública como segredo.
+- `exp` e `sub` são obrigatórios. `sub` precisa ter de 1 a 256 caracteres, sem caracteres de controle.
+- Com `AUTH_JWT_ISSUER` ou `AUTH_JWT_AUDIENCE`, `iss` e `aud` passam a ser obrigatórios e conferidos.
+- **O padrão é RS256 (chave pública).** Assim este servidor só consegue validar tokens, nunca emiti-los. HS256 funciona, mas quem vazar o segredo daqui consegue forjar tokens.
+
+> **Ainda falta o login.** A BSJ não emite token para o app, então hoje nada emite o token que este servidor valida. O plano (issue #11) é um `POST /api/v1/auth/login` que confirma usuário e senha da BSJ (`getUserKey`), descarta a chave e emite um token curto. Isso depende de saber se `getUserKey` gera uma chave nova a cada chamada.
+
+## Permissões: quais câmeras o usuário vê
+
+A cada pedido, o servidor pergunta à BSJ quais câmeras o usuário tem: `GET /vehicle/getChildVehicle?userId=<sub>`, que lista as câmeras do usuário e as dos subusuários dele. A resposta fica em cache por `ACCESS_CACHE_TTL_SECS` (60 s por padrão), então uma câmera revogada some em até esse tempo.
+
+- Usa a chave principal de `BSJ_API_KEY`. O `sub` precisa ser um usuário dessa conta ou abaixo dela.
+- `sub` que não é número, usuário fora da conta (401 da BSJ) ou resposta sem dados contam como **sem câmeras**.
+- IDs de câmera inválidos na resposta (fora de 1 a 32 letras e números) são ignorados e registrados no log.
+- Chave inválida, limite de requisições ou queda da plataforma **não** viram "sem câmeras" nem entram no cache: o cliente recebe `502`, `503` ou `504`.
 
 ## Endpoints
 
-Tudo em `/api/v1`, menos o login, exige `Authorization: Bearer <token>`. Erros têm sempre o formato `{ "error": { "code": "...", "message": "..." } }`.
+Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o formato `{ "error": { "code": "...", "message": "..." } }`.
 
 | Método | Caminho | Função |
 |---|---|---|
-| GET | `/health` | Saúde do servidor (sem login) |
-| POST | `/api/v1/auth/login` | `{ "username", "password" }` devolve `{ "token", "token_type", "expires_in" }` |
+| GET | `/health` | Saúde do servidor (sem token) |
 | GET | `/api/v1/devices` | Estado das câmeras do usuário |
 | GET | `/api/v1/devices/{id}` | Estado de uma câmera |
 | POST | `/api/v1/devices/{id}/commands` | Envia comando. Devolve 202 e `{ "command_id" }` |
-| GET | `/api/v1/commands/{id}` | Resultado: `pending`, `succeeded` ou `failed` |
+| GET | `/api/v1/devices/{id}/commands/{command_id}` | Resultado: `pending`, `succeeded` ou `failed` |
 | GET | `/api/v1/devices/{id}/video` | Token temporário de vídeo (5 minutos) |
 
 ### Comandos
@@ -47,23 +65,18 @@ Tudo em `/api/v1`, menos o login, exige `Authorization: Bearer <token>`. Erros t
 
 `channel` vai de 0 a 16 (padrão 1) e `resolution` de 1 a 8 (padrão 1). Para vídeo com a câmera dormindo (AOV), envie `wake` antes.
 
-## Escopo
-
-O servidor só **lê dados da câmera e a acessa** (estado, comandos, resultado de comandos e vídeo). Ele **não tem rotas HTTP para cadastrar usuários, câmeras ou veículos**: isso fica na camada da aplicação original. Cadastro na plataforma BSJ (`addVehicle` e afins) também não é exposto.
-
-Os comandos `create-user` e `grant` existem só como ferramenta local de administração, para desenvolvimento e testes. Como a identidade e as permissões vão passar a vir da aplicação original, o login próprio deste servidor é provisório (ver a issue sobre integração de autenticação).
-
 ## Segurança
 
-- **Controle de acesso por câmera.** Câmera de outro usuário responde **404**, como se não existisse, para não revelar quais IDs existem. Só quem enviou um comando consulta o resultado.
-- **Login.** Senhas com Argon2id e sal aleatório. Usuário inexistente e senha errada dão a mesma resposta, no mesmo tempo aproximado.
-- **IDs de câmera** só aceitam letras e números, porque a plataforma recebe listas separadas por vírgula. Um ID com vírgula consultaria outras câmeras.
-- **Erros da plataforma** (chave inválida, limite) viram mensagens genéricas para o cliente. Os detalhes ficam só no log, e a chave nunca é registrada.
+- **Controle de acesso por câmera.** Câmera que o usuário não tem responde **404**, como se não existisse, para não revelar quais IDs existem.
+- **Tokens.** Validados com o algoritmo fixo da configuração. Token expirado, de outra chave ou sem `sub` dá `401`.
+- **IDs de câmera** só aceitam letras e números, porque a plataforma recebe listas separadas por vírgula. Um ID com vírgula consultaria outras câmeras. IDs de comando só aceitam letras, números e hífen.
+- **Erros da plataforma** viram mensagens genéricas para o cliente. Os detalhes ficam só no log, e nenhuma chave é registrada.
 - **Token de vídeo.** É do tipo "da conta" na plataforma. O servidor só o entrega para quem tem acesso à câmera pedida.
 
 ## Limitações conhecidas
 
-- Sem limite de tentativas de login, sem CORS e sem HTTPS próprio. Em produção, use um proxy reverso com HTTPS.
-- Tokens de login não podem ser revogados antes de expirar.
-- **Validado contra a plataforma real** (2026-12-12) só nas rotas de leitura: `GET /devices` e `GET /devices/{id}` devolveram a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
-- O campo `fix` aparece como `"unknown"` para `posState = 5` (issue #10).
+- **Resultado de comando.** A rota exige acesso à câmera, mas a plataforma identifica o comando só pelo UUID, então o servidor não consegue conferir que ele é mesmo daquela câmera. Quem tem acesso a uma câmera e adivinhasse o UUID de um comando de outra poderia ler o resultado. O UUID não é adivinhável na prática, e o resultado é só "sucesso ou falha".
+- Sem limite de tentativas, sem CORS e sem HTTPS próprio. Em produção, use um proxy reverso com HTTPS (#8).
+- Tokens não podem ser revogados antes de expirar. Use `exp` curto.
+- **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
+- O campo `fix` aparece como `"unknown"` para `posState = 5` (#10).

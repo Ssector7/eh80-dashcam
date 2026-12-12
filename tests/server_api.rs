@@ -1,5 +1,6 @@
-use std::sync::Mutex;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicU8, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use axum::Router;
@@ -9,14 +10,16 @@ use eh80_camera::domain::{
     CameraProvider, Command, CommandId, CommandStatus, Coordinates, DeviceId, DeviceSnapshot,
     DeviceStatus, PositionFix, VideoAccess,
 };
-use eh80_camera::server::auth::Jwt;
-use eh80_camera::server::{AppState, Db, admin, router};
+use eh80_camera::server::access::{BoxFuture, DeviceAccess};
+use eh80_camera::server::config::AuthConfig;
+use eh80_camera::server::identity::TokenVerifier;
+use eh80_camera::server::{AppState, router};
 use eh80_camera::{Error, Result};
 use http_body_util::BodyExt;
+use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
-const PASSWORD: &str = "uma-senha-bem-longa";
 const SECRET: &str = "segredo-de-teste-com-mais-de-32-caracteres";
 
 /// Provedor falso: devolve dados fixos, registra o que foi pedido e pode falhar.
@@ -91,19 +94,80 @@ impl CameraProvider for FakeProvider {
     }
 }
 
+/// Permissões falsas: o que a aplicação original responderia.
+#[derive(Default)]
+struct FakeAccess {
+    devices: Mutex<HashMap<String, Vec<String>>>,
+    fail: AtomicU8,
+}
+
+impl DeviceAccess for FakeAccess {
+    fn devices_for<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, Result<Arc<Vec<String>>>> {
+        Box::pin(async move {
+            if self.fail.load(Ordering::SeqCst) == 1 {
+                return Err(Error::Access("segredo-interno-da-aplicacao".into()));
+            }
+            let mut ids = self
+                .devices
+                .lock()
+                .unwrap()
+                .get(user_id)
+                .cloned()
+                .unwrap_or_default();
+            ids.sort();
+            Ok(Arc::new(ids))
+        })
+    }
+}
+
 struct App {
     router: Router,
     state: AppState<FakeProvider>,
+    access: Arc<FakeAccess>,
+}
+
+/// Compartilha o `FakeAccess` com o estado, para o teste poder alterá-lo.
+struct SharedAccess(Arc<FakeAccess>);
+
+impl DeviceAccess for SharedAccess {
+    fn devices_for<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, Result<Arc<Vec<String>>>> {
+        self.0.devices_for(user_id)
+    }
+}
+
+fn verifier() -> TokenVerifier {
+    TokenVerifier::new(&AuthConfig {
+        algorithm: Algorithm::HS256,
+        key: SECRET.into(),
+        issuer: None,
+        audience: None,
+    })
+    .unwrap()
 }
 
 async fn app() -> App {
-    let db = Db::connect("sqlite::memory:").await.unwrap();
-    let jwt = Jwt::new(SECRET, Duration::from_secs(3600)).unwrap();
-    let state = AppState::new(FakeProvider::default(), db, jwt).unwrap();
+    let access = Arc::new(FakeAccess::default());
+    let state = AppState::new(
+        Arc::new(FakeProvider::default()),
+        verifier(),
+        SharedAccess(Arc::clone(&access)),
+    );
     App {
         router: router(state.clone()),
         state,
+        access,
     }
+}
+
+/// Token como a aplicação original o emitiria.
+fn mint(secret: &str, sub: &str, ttl_secs: i64) -> String {
+    let now = chrono::Utc::now().timestamp();
+    encode(
+        &Header::new(Algorithm::HS256),
+        &json!({ "sub": sub, "iat": now, "exp": now + ttl_secs }),
+        &EncodingKey::from_secret(secret.as_bytes()).unwrap(),
+    )
+    .unwrap()
 }
 
 impl App {
@@ -115,28 +179,17 @@ impl App {
         (parts.status, parts.headers, json)
     }
 
+    /// Define as câmeras que a aplicação original diz que o usuário tem.
     async fn user(&self, name: &str, devices: &[&str]) {
-        admin::create_user(&self.state.db, name, PASSWORD)
-            .await
-            .unwrap();
-        for d in devices {
-            admin::grant_device(&self.state.db, name, d).await.unwrap();
-        }
+        self.access.devices.lock().unwrap().insert(
+            name.to_owned(),
+            devices.iter().map(|d| (*d).to_owned()).collect(),
+        );
     }
 
+    /// Token do usuário, como a aplicação original o emitiria.
     async fn login(&self, name: &str) -> String {
-        let (status, _, body) = self
-            .call(json_request(
-                "POST",
-                "/api/v1/auth/login",
-                None,
-                json!({
-                    "username": name, "password": PASSWORD
-                }),
-            ))
-            .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        body["token"].as_str().unwrap().to_owned()
+        mint(SECRET, name, 3600)
     }
 }
 
@@ -159,10 +212,10 @@ fn get(uri: &str, token: Option<&str>) -> Request<Body> {
     b.body(Body::empty()).unwrap()
 }
 
-// ---- Saúde e login ----
+// ---- Saúde e autenticação ----
 
 #[tokio::test]
-async fn health_nao_exige_login() {
+async fn health_nao_exige_token() {
     let app = app().await;
     let (status, _, body) = app.call(get("/health", None)).await;
     assert_eq!(status, StatusCode::OK);
@@ -170,7 +223,7 @@ async fn health_nao_exige_login() {
 }
 
 #[tokio::test]
-async fn login_certo_devolve_token_valido() {
+async fn token_da_aplicacao_original_da_acesso() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
     let token = app.login("rafa").await;
@@ -178,48 +231,6 @@ async fn login_certo_devolve_token_valido() {
     let (status, ..) = app.call(get("/api/v1/devices", Some(&token))).await;
     assert_eq!(status, StatusCode::OK);
 }
-
-#[tokio::test]
-async fn login_errado_nao_revela_se_o_usuario_existe() {
-    let app = app().await;
-    app.user("rafa", &[]).await;
-
-    let senha_errada = json_request(
-        "POST",
-        "/api/v1/auth/login",
-        None,
-        json!({ "username": "rafa", "password": "senha-errada-123" }),
-    );
-    let usuario_inexistente = json_request(
-        "POST",
-        "/api/v1/auth/login",
-        None,
-        json!({ "username": "ninguem", "password": PASSWORD }),
-    );
-
-    let (s1, _, b1) = app.call(senha_errada).await;
-    let (s2, _, b2) = app.call(usuario_inexistente).await;
-    assert_eq!(s1, StatusCode::UNAUTHORIZED);
-    assert_eq!(s2, StatusCode::UNAUTHORIZED);
-    assert_eq!(b1, b2, "a resposta deve ser idêntica");
-}
-
-#[tokio::test]
-async fn usuario_e_insensivel_a_maiusculas() {
-    let app = app().await;
-    app.user("Rafa", &[]).await;
-    let (status, ..) = app
-        .call(json_request(
-            "POST",
-            "/api/v1/auth/login",
-            None,
-            json!({ "username": "rafa", "password": PASSWORD }),
-        ))
-        .await;
-    assert_eq!(status, StatusCode::OK);
-}
-
-// ---- Autenticação das rotas ----
 
 #[tokio::test]
 async fn rotas_protegidas_exigem_token_valido() {
@@ -234,13 +245,7 @@ async fn rotas_protegidas_exigem_token_valido() {
 #[tokio::test]
 async fn token_de_outro_segredo_e_recusado() {
     let app = app().await;
-    let outro = Jwt::new(
-        "outro-segredo-diferente-com-32-caracteres!",
-        Duration::from_secs(60),
-    )
-    .unwrap()
-    .issue(1)
-    .unwrap();
+    let outro = mint("outro-segredo-diferente-com-32-caracteres!", "rafa", 60);
     let (status, ..) = app.call(get("/api/v1/devices", Some(&outro))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
@@ -248,19 +253,67 @@ async fn token_de_outro_segredo_e_recusado() {
 #[tokio::test]
 async fn token_expirado_e_recusado() {
     let app = app().await;
-    // Token assinado com o segredo certo, mas vencido há uma hora.
-    let token = {
-        use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
-        let now = chrono::Utc::now().timestamp();
-        encode(
-            &Header::new(Algorithm::HS256),
-            &json!({ "sub": "1", "iat": now - 4000, "exp": now - 3600 }),
-            &EncodingKey::from_secret(SECRET.as_bytes()).unwrap(),
-        )
-        .unwrap()
-    };
+    let token = mint(SECRET, "rafa", -3600);
     let (status, ..) = app.call(get("/api/v1/devices", Some(&token))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+// ---- Escopo: sem cadastro de usuários nem de câmeras ----
+
+#[tokio::test]
+async fn nao_ha_rotas_de_login_nem_de_cadastro() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    for (method, uri) in [
+        ("POST", "/api/v1/auth/login"),
+        ("POST", "/api/v1/users"),
+        ("PUT", "/api/v1/users/rafa"),
+        ("POST", "/api/v1/vehicles"),
+        ("POST", "/api/v1/devices"),
+        ("PUT", "/api/v1/devices/111"),
+        ("DELETE", "/api/v1/devices/111"),
+    ] {
+        let (status, ..) = app
+            .call(json_request(method, uri, Some(&token), json!({})))
+            .await;
+        assert!(
+            status == StatusCode::NOT_FOUND || status == StatusCode::METHOD_NOT_ALLOWED,
+            "{method} {uri} respondeu {status}"
+        );
+    }
+}
+
+// ---- Permissões vindas da aplicação original ----
+
+#[tokio::test]
+async fn permissoes_mudam_sem_reiniciar_o_servidor() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    let (status, ..) = app.call(get("/api/v1/devices/111", Some(&token))).await;
+    assert_eq!(status, StatusCode::OK);
+
+    app.user("rafa", &[]).await; // a aplicação original revogou o acesso
+    let (status, ..) = app.call(get("/api/v1/devices/111", Some(&token))).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn falha_ao_consultar_permissoes_vira_502_sem_vazar_detalhes() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    app.access.fail.store(1, Ordering::SeqCst);
+
+    for uri in ["/api/v1/devices", "/api/v1/devices/111"] {
+        let (status, _, body) = app.call(get(uri, Some(&token))).await;
+        assert_eq!(status, StatusCode::BAD_GATEWAY, "{uri}");
+        assert_eq!(body["error"]["code"], "access_error");
+        assert!(!body.to_string().contains("segredo-interno"), "{body}");
+    }
+    assert!(app.state.provider.requested.lock().unwrap().is_empty());
 }
 
 // ---- Câmeras e controle de acesso ----
@@ -345,7 +398,7 @@ async fn camera_de_outro_usuario_responde_404() {
 // ---- Comandos ----
 
 #[tokio::test]
-async fn envia_comando_e_o_dono_consulta_o_resultado() {
+async fn envia_comando_e_consulta_o_resultado() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
     let token = app.login("rafa").await;
@@ -366,17 +419,20 @@ async fn envia_comando_e_o_dono_consulta_o_resultado() {
     );
 
     let (status, _, body) = app
-        .call(get(&format!("/api/v1/commands/{id}"), Some(&token)))
+        .call(get(
+            &format!("/api/v1/devices/111/commands/{id}"),
+            Some(&token),
+        ))
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "succeeded");
 }
 
 #[tokio::test]
-async fn so_quem_enviou_consulta_o_resultado() {
+async fn resultado_do_comando_exige_acesso_a_camera() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
-    app.user("ana", &["111"]).await; // mesma câmera, outro usuário
+    app.user("ana", &["333"]).await; // outra câmera
     let rafa = app.login("rafa").await;
     let ana = app.login("ana").await;
 
@@ -390,14 +446,24 @@ async fn so_quem_enviou_consulta_o_resultado() {
         .await;
     let id = body["command_id"].as_str().unwrap();
 
+    // quem não tem a câmera da rota não consulta
     let (status, ..) = app
-        .call(get(&format!("/api/v1/commands/{id}"), Some(&ana)))
+        .call(get(
+            &format!("/api/v1/devices/111/commands/{id}"),
+            Some(&ana),
+        ))
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, ..) = app
-        .call(get("/api/v1/commands/desconhecido", Some(&rafa)))
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    // IDs de comando com caracteres estranhos nem chegam à plataforma
+    for ruim in ["a%2Fb", "x.y", "a%20b", "%3Bdrop"] {
+        let (status, ..) = app
+            .call(get(
+                &format!("/api/v1/devices/111/commands/{ruim}"),
+                Some(&rafa),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{ruim}");
+    }
 }
 
 #[tokio::test]
@@ -490,39 +556,4 @@ async fn erro_de_chave_nao_vaza_detalhes_ao_cliente() {
     let (status, _, body) = app.call(get("/api/v1/devices/111", Some(&token))).await;
     assert_eq!(status, StatusCode::BAD_GATEWAY);
     assert!(!body.to_string().contains("segredo-interno"), "{body}");
-}
-
-// ---- Administração ----
-
-#[tokio::test]
-async fn admin_recusa_senha_fraca_usuario_repetido_e_id_com_virgula() {
-    let app = app().await;
-    let db = &app.state.db;
-
-    assert!(admin::create_user(db, "rafa", "curta").await.is_err());
-    assert!(admin::create_user(db, "r", PASSWORD).await.is_err());
-    admin::create_user(db, "rafa", PASSWORD).await.unwrap();
-    assert!(admin::create_user(db, "RAFA", PASSWORD).await.is_err());
-
-    for ruim in ["1,2", "", "abc def", "1;2", &"9".repeat(33)] {
-        assert!(
-            admin::grant_device(db, "rafa", ruim).await.is_err(),
-            "{ruim:?}"
-        );
-    }
-    assert!(admin::grant_device(db, "ninguem", "111").await.is_err());
-    admin::grant_device(db, "rafa", "111").await.unwrap();
-    admin::grant_device(db, "rafa", "111").await.unwrap(); // repetir é inofensivo
-}
-
-#[test]
-fn hash_de_senha_e_argon2_com_sal() {
-    use eh80_camera::server::auth::{hash_password, verify_password};
-    let a = hash_password(PASSWORD).unwrap();
-    let b = hash_password(PASSWORD).unwrap();
-    assert!(a.starts_with("$argon2id$"));
-    assert_ne!(a, b, "o sal deve ser aleatório");
-    assert!(verify_password(PASSWORD, &a));
-    assert!(!verify_password("outra", &a));
-    assert!(!verify_password(PASSWORD, "isto-nao-e-um-hash"));
 }

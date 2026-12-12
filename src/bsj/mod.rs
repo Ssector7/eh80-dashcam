@@ -6,6 +6,7 @@
 //! - `devices`, `monitor`, `commands`, `video`: um módulo por área da API.
 //! - `provider`: implementa [`crate::domain::CameraProvider`].
 
+mod access;
 mod commands;
 mod devices;
 mod monitor;
@@ -23,6 +24,7 @@ use serde::de::DeserializeOwned;
 
 use crate::{Error, Result};
 
+pub use access::BsjDeviceAccess;
 pub use commands::*;
 pub use devices::*;
 pub use monitor::*;

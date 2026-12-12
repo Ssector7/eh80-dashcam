@@ -21,3 +21,8 @@ Thumbs.db
 
 # Visual Studio
 .vs/
+
+# Banco de dados local do servidor
+*.db
+*.db-shm
+*.db-wal

@@ -39,6 +39,14 @@ pub enum Error {
     #[error("comando recusado para o dispositivo {device}: {reason}")]
     CommandRejected { device: String, reason: String },
 
+    /// Erro no banco de dados do servidor.
+    #[error("erro de banco de dados: {0}")]
+    Database(#[from] sqlx::Error),
+
+    /// Configuração do servidor inválida.
+    #[error("configuração inválida: {0}")]
+    Config(String),
+
     /// Variável de ambiente obrigatória não definida.
     #[error("variável de ambiente {0} não definida")]
     MissingEnv(&'static str),

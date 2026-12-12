@@ -74,10 +74,14 @@ impl CameraProvider for BsjClient {
         let request = |alarm_ids| alarm_request(&device_ids, alarm_ids, query);
 
         let want_general = query.source != Some(AlarmSource::Ai) && !general_ids.is_empty();
-        let want_ai = query.source != Some(AlarmSource::General) && !ai_ids.is_empty();
+        // Os eventos de IA não têm "ativos": com `active` só vêm os alarmes comuns.
+        let want_ai =
+            !query.active && query.source != Some(AlarmSource::General) && !ai_ids.is_empty();
         let (general, ai) = tokio::join!(
             async {
-                if want_general {
+                if want_general && query.active {
+                    self.recent_alarms(&request(&general_ids)).await.map(Some)
+                } else if want_general {
                     self.alarm_info(&request(&general_ids)).await.map(Some)
                 } else {
                     Ok(None)

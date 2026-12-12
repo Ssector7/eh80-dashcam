@@ -36,6 +36,7 @@ fn query(page: u32) -> AlarmQuery {
         from: Utc.with_ymd_and_hms(2026, 12, 11, 0, 0, 0).unwrap(),
         to: Utc.with_ymd_and_hms(2026, 12, 12, 0, 0, 0).unwrap(),
         source: None,
+        active: false,
         page,
         page_size: 10,
     }
@@ -353,4 +354,108 @@ async fn consultas_de_minutos_diferentes_nao_dividem_o_cache() {
     let mut depois = query(1);
     depois.to += chrono::Duration::minutes(1);
     c.alarms(&devices(), &depois).await.unwrap();
+}
+
+fn active_query() -> AlarmQuery {
+    AlarmQuery {
+        active: true,
+        ..query(1)
+    }
+}
+
+#[tokio::test]
+async fn ativos_usam_so_o_recently_list_e_trazem_alarme_em_andamento() {
+    let server = MockServer::start().await;
+    mock_types(&server, 1).await;
+    Mock::given(method("POST"))
+        .and(path("/api/alarm/recentlyList"))
+        .and(body_json(json!({
+            "ids": [17],
+            "queryType": 1,
+            "queryParams": ["01234567890", "01234567891"],
+            "pageNumber": 1,
+            "pageSize": 10
+        })))
+        .respond_with(envelope(
+            json!([
+                {
+                    "deviceName": "cam", "deviceId": "01234567890",
+                    "alarmType": "Overspeed",
+                    "startTime": "Sat Dec 12 10:00:00 UTC 2026", "endTime": "-",
+                    "speed": "80.0", "direction": "10.0",
+                    "lonAndLat": "-46.63,-23.55", "timeOfDuration": "-"
+                },
+                {
+                    "deviceName": "cam", "deviceId": "01234567891",
+                    "alarmType": "Overspeed",
+                    "startTime": "Sat Dec 12 08:00:00 UTC 2026",
+                    "endTime": "Sat Dec 12 08:10:00 UTC 2026",
+                    "lonAndLat": "-", "timeOfDuration": "10m"
+                }
+            ]),
+            2,
+        ))
+        .expect(1)
+        .mount(&server)
+        .await;
+    // nenhum dos outros endpoints é chamado
+    Mock::given(path("/api/alarm/getAlarmInfo"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(0)
+        .mount(&server)
+        .await;
+    Mock::given(path("/api/alarm/recentlyAdasList"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(0)
+        .mount(&server)
+        .await;
+
+    let page = client(&server)
+        .alarms(&devices(), &active_query())
+        .await
+        .unwrap();
+    assert_eq!(page.total, Some(2));
+    assert_eq!(page.items.len(), 2);
+    let ongoing = &page.items[0];
+    assert_eq!(ongoing.ended_at, None); // ainda ativo
+    assert_eq!(
+        ongoing.time.unwrap().to_rfc3339(),
+        "2026-12-12T10:00:00+00:00"
+    );
+    assert!(page.items[1].ended_at.is_some());
+}
+
+#[tokio::test]
+async fn ativos_ignoram_o_intervalo_no_cache_e_nao_chamam_ia() {
+    let server = MockServer::start().await;
+    mock_types(&server, 1).await;
+    Mock::given(path("/api/alarm/recentlyList"))
+        .respond_with(envelope(json!([]), 0))
+        .expect(1) // dois intervalos diferentes, uma chamada só
+        .mount(&server)
+        .await;
+
+    let c = client(&server);
+    c.alarms(&devices(), &active_query()).await.unwrap();
+    let mut outro = active_query();
+    outro.to += chrono::Duration::hours(3);
+    outro.from += chrono::Duration::hours(3);
+    c.alarms(&devices(), &outro).await.unwrap();
+}
+
+#[tokio::test]
+async fn ativos_com_origem_ia_nao_chamam_a_plataforma() {
+    let server = MockServer::start().await;
+    mock_types(&server, 1).await;
+    for p in ["recentlyList", "getAlarmInfo", "recentlyAdasList"] {
+        Mock::given(path(format!("/api/alarm/{p}")))
+            .respond_with(envelope(json!([]), 0))
+            .expect(0)
+            .mount(&server)
+            .await;
+    }
+    let mut q = active_query();
+    q.source = Some(AlarmSource::Ai);
+    let page = client(&server).alarms(&devices(), &q).await.unwrap();
+    assert!(page.items.is_empty());
 }

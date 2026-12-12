@@ -1093,3 +1093,58 @@ async fn login_limita_tentativas_por_usuario() {
     let (status, ..) = app.call(login_request("fulano", "x")).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 }
+
+// ---- Alertas ativos ----
+
+#[tokio::test]
+async fn active_pede_so_alarmes_ativos_sem_intervalo() {
+    let app = app_with_quota(quota(0)).await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    for uri in [
+        "/api/v1/devices/111/alarms?active=true",
+        "/api/v1/devices/111/alarms?active=true&source=general",
+        "/api/v1/alarms?active=true",
+    ] {
+        let (status, ..) = app.call(get(uri, Some(&token))).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+    }
+    let requests = app.state.provider.alarm_requests.lock().unwrap().clone();
+    assert!(requests.iter().all(|(_, q)| q.active));
+    assert_eq!(requests[1].1.source, Some(AlarmSource::General));
+    // sem active, o padrão continua sendo a consulta por intervalo
+    drop(requests);
+    app.call(get("/api/v1/devices/111/alarms?active=false", Some(&token)))
+        .await;
+    assert!(
+        !app.state.provider.alarm_requests.lock().unwrap()[3]
+            .1
+            .active
+    );
+}
+
+#[tokio::test]
+async fn active_recusa_combinacoes_sem_sentido() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    for query in [
+        "active=true&from=2026-12-11T00:00:00Z",
+        "active=true&to=2026-12-12T00:00:00Z",
+        "active=true&source=ai",
+        "active=talvez",
+        "active=1",
+    ] {
+        let (status, _, body) = app
+            .call(get(
+                &format!("/api/v1/devices/111/alarms?{query}"),
+                Some(&token),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{query}");
+        assert_eq!(body["error"]["code"], "bad_request");
+    }
+    assert!(app.state.provider.alarm_requests.lock().unwrap().is_empty());
+}

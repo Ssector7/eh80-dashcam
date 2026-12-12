@@ -265,7 +265,7 @@ Cada item de `data` (tudo texto, `-` é "sem valor"): `deviceName`, `deviceId`, 
 
 #### `POST /alarm/recentlyList`
 
-Alarmes **incluindo os ativos**, só das últimas 24 h (fixo). Mesmos parâmetros do anterior, sem `startTime` e `endTime`, e a mesma resposta. **Este servidor ainda não usa** (issue #15).
+Alarmes **incluindo os ativos**, só das últimas 24 h (fixo). Mesmos parâmetros do anterior, sem `startTime` e `endTime`, e a mesma resposta (`endTime` `-` é alarme ainda ativo). O limite de chamadas não está documentado; o servidor aplica o mesmo de `getAlarmInfo` por precaução. Usado por `active=true` nas rotas de alertas.
 
 #### `POST /alarm/recentlyAdasList`
 
@@ -277,7 +277,7 @@ Em 2026-12-12, só leitura, com a câmera offline e sem chip:
 
 - `getAlarmType` devolve 169 tipos (acima).
 - `getAlarmInfo` e `recentlyAdasList` em 30 dias respondem HTTP 200 com `{ "code": 200, "data": [], "msg": "No Data", "total": 0 }`. Ou seja, **sem alarmes o `data` vem como lista vazia**, não como erro.
-- `recentlyList` responde `code` 200 e `total` 0.
+- `recentlyList` sem alarmes responde `{ "code": 200, "data": [], "msg": "No Data", "total": 0 }`, como os outros. Com `ids` vazio, `code` 400 e `msg` `Please select an alarm type`.
 - Device ID que não existe na conta: `code` 400, `msg` `device information does not exist`.
 
 ### Comandos úteis para a EH80

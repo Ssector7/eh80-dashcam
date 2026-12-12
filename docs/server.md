@@ -96,6 +96,7 @@ Alarmes comuns (excesso de velocidade, bateria etc.) e eventos de IA (ADAS, DMS,
 | Parâmetro | Padrão | Função |
 |---|---|---|
 | `from`, `to` | últimas 24 h até o início do minuto atual | Intervalo, em RFC 3339 (`2026-12-12T00:00:00Z`). `from` antes de `to`, no máximo 31 dias |
+| `active` | `false` | `true` traz só alarmes comuns das últimas 24 h, **incluindo os ainda ativos** (`ended_at` nulo), pela `recentlyList`. A janela é fixa: combinar com `from`, `to` ou `source=ai` dá 400 |
 | `source` | `all` | `general` (alarmes comuns), `ai` (eventos de IA) ou `all` |
 | `page` | 1 | De 1 a 10000 |
 | `page_size` | 50 | De 1 a 100. Vale **por origem**: com `source=all` uma página pode trazer até o dobro |
@@ -128,7 +129,7 @@ Valor inválido responde 400. A resposta ordena do mais recente para o mais anti
 
 - `total` soma as origens consultadas. `time` é `null` quando a plataforma não dá uma hora legível, e `coordinates` é `null` sem posição (0,0 conta como sem posição). `image_url` e `video_url` são os caminhos que a plataforma informa, sem alteração (não confirmados com dados reais). `kind` vem em inglês.
 - A BSJ **não informa nível de gravidade** nesses endpoints, então não há campo `level`.
-- Alarmes ainda ativos (sem fim) não vêm de `getAlarmInfo`. Veja #15.
+- Alarmes ainda ativos (sem fim) não vêm de `getAlarmInfo`: use `active=true`. Eventos de IA não têm "ativos", então `active` não os traz.
 - A hora dos alarmes comuns depende de um fuso abreviado e ambíguo (#14).
 
 ### Limite de chamadas à BSJ

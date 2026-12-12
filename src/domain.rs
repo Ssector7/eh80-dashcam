@@ -136,10 +136,15 @@ pub struct Alarm {
 /// Filtro de uma consulta de alertas.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AlarmQuery {
+    /// Ignorados com `active`.
     pub from: DateTime<Utc>,
     pub to: DateTime<Utc>,
     /// `None` traz todas as origens.
     pub source: Option<AlarmSource>,
+    /// Só alarmes comuns das últimas 24 h, **incluindo os ainda ativos** (sem
+    /// fim). A janela é fixa na fonte, então `from` e `to` não valem. Eventos de
+    /// IA não entram: com `source` `Ai`, a página vem vazia.
+    pub active: bool,
     /// Começa em 1.
     pub page: u32,
     /// Tamanho da página, **por origem**: com todas as origens, uma página

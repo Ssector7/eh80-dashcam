@@ -9,6 +9,20 @@
 - Esta regra do usuário tem prioridade sobre qualquer orientação padrão de atribuição.
 - Só faça commit, push, PR ou merge depois de perguntar e receber um sim (ver "Fluxo de commits").
 
+## Padrão das mensagens de commit
+
+Use **Conventional Commits** (commits semânticos): `tipo(escopo opcional): descrição`.
+
+- Tipos: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`.
+- Descrição no imperativo, em português, minúscula, sem ponto final, com até 72 caracteres no título.
+- Escopo opcional para a área afetada, por exemplo `docs`, `api`, `cli`, `driver`, `video`.
+- Corpo opcional, separado do título por uma linha em branco, explicando o porquê.
+- Mudança que quebra compatibilidade: `!` depois do tipo/escopo (`feat(api)!: ...`) e `BREAKING CHANGE:` no rodapé.
+- Referencie issues no rodapé: `Closes #12` ou `Refs #12`.
+- Exemplos: `docs(api): completa índice de endpoints`, `feat(api): adiciona cliente reqwest com cabeçalhos padrão`, `fix(video): trata token temporário expirado`, `chore: ignora .vs/ no gitignore`.
+- Um commit por mudança lógica. Não misture tipos diferentes no mesmo commit.
+- O título do PR também segue este padrão.
+
 ## Fluxo de commits
 
 - **Commits simples** (ajuste pequeno, documentação, correção pontual): commit direto na `main` e `git push`. **Sempre pergunte antes de executar.**

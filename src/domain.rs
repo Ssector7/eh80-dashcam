@@ -99,6 +99,62 @@ pub struct VideoAccess {
     pub valid_for: Duration,
 }
 
+/// De onde veio o alerta.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AlarmSource {
+    /// Alarme comum do dispositivo (excesso de velocidade, bateria etc.).
+    General,
+    /// Evento de IA: ADAS, DMS ou BSD, normalmente com foto ou vídeo.
+    Ai,
+}
+
+/// Um alerta de uma câmera.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Alarm {
+    /// Identificador na fonte, quando ela informa (eventos de IA).
+    pub id: Option<String>,
+    pub device_id: DeviceId,
+    pub device_name: String,
+    pub source: AlarmSource,
+    /// Código do tipo de alarme na fonte, quando conhecido.
+    pub kind_id: Option<i64>,
+    /// Nome do tipo de alarme, no idioma da fonte.
+    pub kind: String,
+    /// Hora em que começou, em UTC. `None` se a fonte não deu uma hora legível.
+    pub time: Option<DateTime<Utc>>,
+    /// Hora em que terminou. `None` se não terminou ou não foi informada.
+    pub ended_at: Option<DateTime<Utc>>,
+    /// Duração como a fonte informou (texto livre).
+    pub duration: Option<String>,
+    pub coordinates: Option<Coordinates>,
+    pub speed_kmh: Option<f64>,
+    pub heading_deg: Option<f64>,
+    pub image_url: Option<String>,
+    pub video_url: Option<String>,
+}
+
+/// Filtro de uma consulta de alertas.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AlarmQuery {
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    /// `None` traz todas as origens.
+    pub source: Option<AlarmSource>,
+    /// Começa em 1.
+    pub page: u32,
+    /// Tamanho da página, **por origem**: com todas as origens, uma página
+    /// pode trazer até o dobro.
+    pub page_size: u32,
+}
+
+/// Uma página de alertas, do mais recente para o mais antigo.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AlarmPage {
+    pub items: Vec<Alarm>,
+    /// Total de alertas no intervalo (somando as origens), se a fonte informar.
+    pub total: Option<u64>,
+}
+
 /// Fonte de dados da câmera.
 ///
 /// Fase 1: a plataforma BSJ ([`crate::bsj::BsjClient`]).
@@ -125,4 +181,13 @@ pub trait CameraProvider: Send + Sync {
 
     /// Credencial temporária para o player de vídeo.
     fn video_access(&self) -> impl Future<Output = Result<VideoAccess>> + Send;
+
+    /// Alertas de um conjunto de câmeras em um intervalo, mais recentes primeiro.
+    ///
+    /// O chamador garante que `devices` não está vazio.
+    fn alarms(
+        &self,
+        devices: &[DeviceId],
+        query: &AlarmQuery,
+    ) -> impl Future<Output = Result<AlarmPage>> + Send;
 }

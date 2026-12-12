@@ -3,6 +3,10 @@ name = "eh80_camera"
 version = "0.1.0"
 edition = "2024"
 
+[[bin]]
+name = "eh80-camera"
+path = "src/main.rs"
+
 [dependencies]
 argon2 = "0.6.0"
 axum = "0.8.9"

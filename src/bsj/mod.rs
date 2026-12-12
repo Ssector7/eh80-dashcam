@@ -6,8 +6,11 @@
 //! - `devices`, `monitor`, `commands`, `video`: um módulo por área da API.
 //! - `provider`: implementa [`crate::domain::CameraProvider`].
 
+mod commands;
 mod devices;
+mod monitor;
 mod serde_util;
+mod video;
 
 use std::fmt;
 use std::time::Duration;
@@ -19,7 +22,10 @@ use serde::de::DeserializeOwned;
 
 use crate::{Error, Result};
 
+pub use commands::*;
 pub use devices::*;
+pub use monitor::*;
+pub use video::*;
 
 /// Variável de ambiente com a chave da API.
 pub const ENV_API_KEY: &str = "BSJ_API_KEY";

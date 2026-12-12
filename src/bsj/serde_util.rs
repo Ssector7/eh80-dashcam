@@ -18,3 +18,8 @@ pub(super) fn opt_string_or_number<'de, D: Deserializer<'de>>(
         ))),
     }
 }
+
+pub(super) fn string_or_number<'de, D: Deserializer<'de>>(d: D) -> Result<String, D::Error> {
+    opt_string_or_number(d)?
+        .ok_or_else(|| serde::de::Error::custom("esperava texto ou número, veio nulo"))
+}

@@ -3,12 +3,12 @@
 //! O servidor é genérico em [`crate::domain::CameraProvider`], então não sabe
 //! se os dados vêm da plataforma BSJ ou de um servidor JT808 próprio.
 
-pub mod admin;
-pub mod auth;
+pub mod access;
 pub mod config;
 pub mod db;
 pub mod dto;
 pub mod error;
+pub mod identity;
 mod routes;
 pub mod state;
 

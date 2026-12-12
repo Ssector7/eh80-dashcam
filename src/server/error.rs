@@ -81,6 +81,11 @@ impl From<Error> for ApiError {
                 "platform_error",
                 "falha ao falar com a plataforma da câmera",
             ),
+            Error::Access(_) => Self::new(
+                StatusCode::BAD_GATEWAY,
+                "access_error",
+                "falha ao consultar as permissões do usuário",
+            ),
             Error::Database(_) | Error::Config(_) | Error::MissingEnv(_) => Self::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",

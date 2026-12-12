@@ -1,54 +1,119 @@
-# Arquitetura e caminhos de integração
+# Arquitetura
 
-## Como os dados chegam
+## Objetivo
 
-A câmera envia dados por **4G (TCP, protocolo JT808)**. O USB-C é só para configuração. Sem SIM ativo e registro na rede, nada chega a servidor nenhum.
+Um app mobile (e depois web) para ver a câmera EH80 e mandar comandos, com um backend em Rust no meio.
+
+- **Agora (fase 1):** integrar com a **API da plataforma BSJ**.
+- **Depois (fase 2):** trocar a plataforma por um **servidor JT808 e JT1078 próprio**, sem reescrever o backend nem o app.
+
+## Visão geral
 
 ```
-EH80 --4G/TCP JT808--> servidor --> seu software
+Fase 1
+App mobile ──(login próprio, JWT)──> Backend Rust (axum) ──(chave BSJ)──> Plataforma BSJ ──4G──> EH80
+Web (futuro) ───────────────────────────┘
+
+Fase 2
+App mobile ──> Backend Rust ──> Servidor JT808/JT1078 próprio <──4G── EH80
 ```
 
-## Opção A: servidor da plataforma BSJ (recomendada para começar)
+A câmera envia dados por **4G (TCP, protocolo JT808)**. O USB-C serve só para configuração. Na fase 1 o `Tcp1` da câmera aponta para a plataforma. Na fase 2 ele passa a apontar para o servidor próprio.
 
-1. Criar conta e gerar a API key.
-2. Cadastrar o dispositivo (`/vehicle/addVehicle`, protocolo 1 = 808).
-3. Apontar o `Tcp1` da câmera para o servidor da plataforma.
-4. Consumir tudo pela API REST: dispositivos, localização, histórico, vídeo e alarmes.
+## Por que um backend e não o app direto na plataforma
 
-Vantagem: não precisa hospedar nada. Atenção: depende de terceiros, e pode haver custo por dispositivo e renovação anual.
+- A chave da API da plataforma dá **controle total** da conta. Dentro de um app ela seria extraída.
+- Os limites de taxa são baixos (histórico: 2 chamadas por minuto; alarmes: 5). O backend precisa de cache.
+- A plataforma não conhece os seus usuários. Login, permissões e quais câmeras cada pessoa vê ficam no backend.
+- A chave nunca sai do servidor. O app recebe só o token temporário de vídeo (5 minutos).
 
-## Opção B: servidor JT808 próprio
+## Fase 1: backend sobre a API da plataforma
 
-Receber a conexão TCP da câmera diretamente. Referência em `docs/protocols/`:
+Responsabilidades do backend:
 
-- `JT808_Data_Sending_Protocols.txt`: registro, autenticação, posição.
+- Autenticação própria (usuários, JWT) e controle de acesso por câmera.
+- Posição em tempo real, histórico, alarmes e gravações, com cache.
+- Comandos: acordar, foto na hora, modo de trabalho, com consulta do resultado por `commandNo`.
+- Token temporário de vídeo (`/video/getAvSdkTempTk`) para o SDK no app.
+- Notificações push a partir de consulta periódica de alarmes (a documentação não mostra webhooks).
+
+Limitações conhecidas da plataforma:
+
+- Vídeo ao vivo e playback só por iframe (navegador) e pelos SDKs de Android e iOS. Não há stream bruto.
+- Gravações por FTP vão sempre para o FTP da plataforma.
+- Para pedir vídeo com a câmera dormindo (AOV), é preciso acordá-la antes.
+
+## Preparando a fase 2: trocar a origem dos dados sem mexer no resto
+
+O backend não deve chamar a plataforma BSJ de qualquer lugar do código. Toda a comunicação com a câmera passa por uma interface (um `trait` em Rust), e a plataforma é só uma implementação dela:
+
+```
+trait CameraProvider {
+    posição_atual(device_id)    -> Position
+    histórico(device_id, janela) -> Vec<Position>
+    alarmes(device_id, janela)  -> Vec<Alarm>
+    enviar_comando(device_id, comando) -> CommandId
+    resultado_comando(command_id) -> CommandResult
+    sessão_de_vídeo(device_id)  -> VideoSession
+}
+
+impl CameraProvider for BsjPlatform { ... }     // fase 1
+impl CameraProvider for OwnJt808Server { ... } // fase 2
+```
+
+Regras para isso funcionar:
+
+- Os tipos do domínio (`Position`, `Alarm`, `Command`) são **próprios**, e não os JSON da plataforma. A tradução fica dentro de `BsjPlatform`.
+- O app e a API pública só conhecem os tipos do domínio.
+- O vídeo é o ponto que mais muda: na fase 1 é o SDK da plataforma, na fase 2 vira o JT1078 (ver abaixo). Por isso `VideoSession` é abstrato.
+
+## Fase 2: servidor JT808 e JT1078 próprio
+
+Referências em `docs/protocols/`:
+
+- `JT808_Data_Sending_Protocols.txt`: registro, autenticação, posição, comandos.
 - `JT1078_Data_Sending_Protocols.txt`: transmissão de áudio e vídeo.
-- `JT808_Proactive_Safety_Additional_Information_Protocol.txt`: alarmes ADAS/DSM.
+- `JT808_Proactive_Safety_Additional_Information_Protocol.txt`: alarmes ADAS e DMS.
 
-Para testar em casa: túnel (ngrok, cloudflared, tailscale funnel), port forward (cuidado com CGNAT) ou VPS. Também dá para escrever um simulador de câmera JT808 e desenvolver sem hardware.
+Pontos a decidir antes de começar:
 
-## Stack Rust sugerida
+- Receber o vídeo do JT1078 (RTP sobre TCP) e entregar ao app: conversão para HLS ou WebRTC.
+- Hospedagem com IP público (VPS), porta TCP aberta e firewall.
+- Um simulador de câmera JT808 para desenvolver sem hardware.
+
+## Stack Rust
 
 | Função | Crate |
 |---|---|
-| HTTP | `reqwest` (`json`, `rustls-tls`) |
-| JSON | `serde`, `serde_json` |
+| Servidor HTTP | `axum`, `tower` |
 | Async | `tokio` |
+| Cliente HTTP (plataforma) | `reqwest` (`json`, `rustls-tls`) |
+| JSON | `serde`, `serde_json` |
 | Datas | `chrono` |
-| Erros | `thiserror` / `anyhow` |
-| Servidor JT808 (opção B) | `tokio` + `bytes` / `tokio-util` (codec) |
-| Interface (opcional) | `tauri`, `egui` ou `iced` |
+| Erros | `thiserror`, `anyhow` |
+| Banco | `sqlx` (SQLite no começo, Postgres depois) |
+| JWT e senhas | `jsonwebtoken`, `argon2` |
+| Logs | `tracing` |
+| Fase 2 (JT808) | `tokio`, `bytes`, `tokio-util` (codec) |
 
-Pontos de atenção:
+Cuidados:
 
 - Modelar o envelope `{ code, data, msg, total, extend }` como `ApiResponse<T>`.
 - Tratar 503 com retry e backoff, e 504 como erro de configuração.
+- Respeitar os limites de taxa com cache e fila.
 - Ler a chave de `BSJ_API_KEY`, nunca do código.
-- Vídeo: definir o formato (HLS, FLV ou WebRTC) depois de ler a seção *Audio & Video* da API.
 
-## Próximos passos
+## App mobile
 
-1. Ler os endpoints de localização em tempo real e trajetória e completar `platform-api.md`.
-2. Cliente Rust mínimo: `get_device` e `realtime_location`.
-3. Histórico e alarmes.
-4. Vídeo ao vivo.
+- Mapa com a posição, comandos e alarmes falam só com o backend.
+- Vídeo: SDK de Android e iOS da plataforma, ou WebView, com o token temporário do backend.
+- Framework (Flutter, React Native ou nativo) a decidir depois de estudar o SDK de vídeo.
+
+## Ordem de trabalho
+
+1. Cliente da plataforma em Rust (`BsjPlatform`) e os tipos do domínio.
+2. Backend `axum` com login e endpoints de posição e comandos.
+3. App mobile mínimo: mapa e posição.
+4. Estudo do SDK de vídeo mobile e integração.
+5. Alarmes e notificações push.
+6. Fase 2: servidor JT808 e JT1078.

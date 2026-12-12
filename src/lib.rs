@@ -6,6 +6,7 @@
 //! O resto do sistema deve depender só de [`domain`], para que a plataforma
 //! possa ser trocada por um servidor JT808/JT1078 próprio (fase 2).
 
+pub mod bsj;
 pub mod domain;
 pub mod error;
 

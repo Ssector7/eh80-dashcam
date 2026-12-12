@@ -17,7 +17,7 @@ async fn snapshot_traduz_a_resposta_para_o_dominio() {
     Mock::given(path("/api/monitor/getRealTimeInfo"))
         .respond_with(ok(json!({
             "list": [{
-                "vehicleId": 7, "terminalNo": "02080233472", "plate": "eh80",
+                "vehicleId": 7, "terminalNo": "01234567890", "plate": "eh80",
                 "vehicleState": 2, "lon": -46.63, "lat": -23.55, "speed": 0,
                 "direct": 90, "high": 760, "posState": 1,
                 "devTime": "2026-12-12 17:00:00", "gsmSinMode": 3
@@ -27,12 +27,12 @@ async fn snapshot_traduz_a_resposta_para_o_dominio() {
         .await;
 
     let snaps = client(&server)
-        .snapshots(&[DeviceId::new("02080233472")])
+        .snapshots(&[DeviceId::new("01234567890")])
         .await
         .unwrap();
 
     let s = &snaps[0];
-    assert_eq!(s.device_id.as_str(), "02080233472");
+    assert_eq!(s.device_id.as_str(), "01234567890");
     assert_eq!(s.name, "eh80");
     assert_eq!(s.status, DeviceStatus::Parked);
     assert_eq!(s.fix, PositionFix::Gnss);
@@ -90,9 +90,9 @@ async fn comando_acordar_devolve_id_e_consulta_resultado() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))
         .and(path("/api/command/wakenDevice"))
-        .and(query_param("terminalNo", "02080233472"))
+        .and(query_param("terminalNo", "01234567890"))
         .respond_with(ok(json!({
-            "successList": [{ "terminalNo": "02080233472", "commandNo": "abc-123" }],
+            "successList": [{ "terminalNo": "01234567890", "commandNo": "abc-123" }],
             "failList": []
         })))
         .mount(&server)
@@ -105,7 +105,7 @@ async fn comando_acordar_devolve_id_e_consulta_resultado() {
 
     let c = client(&server);
     let id = c
-        .send_command(&DeviceId::new("02080233472"), Command::Wake)
+        .send_command(&DeviceId::new("01234567890"), Command::Wake)
         .await
         .unwrap();
     assert_eq!(id.0, "abc-123");

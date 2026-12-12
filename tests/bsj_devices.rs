@@ -57,7 +57,7 @@ async fn cadastra_dispositivo_com_os_nomes_da_api() {
         .and(path("/api/vehicle/addVehicle"))
         .and(body_json(json!({
             "groupId": 1, "plate": "eh80", "vehicleType": 300,
-            "terminalNo": "02080233472", "terminalType": "EH80",
+            "terminalNo": "01234567890", "terminalType": "EH80",
             "cameraNum": 1, "protocol": 1, "plateColor": "yellow",
             "Description": "bancada"
         })))
@@ -74,7 +74,7 @@ async fn cadastra_dispositivo_com_os_nomes_da_api() {
             group_id: 1,
             plate: "eh80".into(),
             vehicle_type: 300,
-            terminal_no: "02080233472".into(),
+            terminal_no: "01234567890".into(),
             terminal_type: "EH80".into(),
             camera_num: 1,
             protocol: 1,

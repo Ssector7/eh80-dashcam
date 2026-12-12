@@ -11,7 +11,9 @@ Um app mobile (e depois web) para ver a câmera EH80 e mandar comandos, com um b
 
 ```
 Fase 1
-App mobile ──(login próprio, JWT)──> Backend Rust (axum) ──(chave BSJ)──> Plataforma BSJ ──4G──> EH80
+App mobile ──(JWT da aplicação original)──> Backend Rust (axum) ──(chave BSJ)──> Plataforma BSJ ──4G──> EH80
+                                              │
+                                              └─ permissões ──> Aplicação original (usuários e câmeras)
 Web (futuro) ───────────────────────────┘
 
 Fase 2
@@ -92,7 +94,7 @@ Pontos a decidir antes de começar:
 | Datas | `chrono` |
 | Erros | `thiserror`, `anyhow` |
 | Banco | `sqlx` (SQLite no começo, Postgres depois) |
-| JWT e senhas | `jsonwebtoken`, `argon2` |
+| Validação de JWT | `jsonwebtoken` (HS256, RS256, ES256) |
 | Logs | `tracing` |
 | Fase 2 (JT808) | `tokio`, `bytes`, `tokio-util` (codec) |
 
@@ -112,7 +114,7 @@ Cuidados:
 ## Ordem de trabalho
 
 1. Cliente da plataforma em Rust (`BsjPlatform`) e os tipos do domínio.
-2. Backend `axum` com login e endpoints de posição e comandos.
+2. Backend `axum` com leitura de posição, comandos e vídeo. Identidade e permissões vêm da aplicação original (ver `docs/server.md`).
 3. App mobile mínimo: mapa e posição.
 4. Estudo do SDK de vídeo mobile e integração.
 5. Alarmes e notificações push.

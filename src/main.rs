@@ -12,9 +12,10 @@ use std::process::ExitCode;
 use eh80_camera::Error;
 use std::sync::Arc;
 
-use eh80_camera::bsj::{BsjClient, BsjDeviceAccess};
+use eh80_camera::bsj::{BsjAuthenticator, BsjClient, BsjDeviceAccess};
 use eh80_camera::server::access::CachedDeviceAccess;
 use eh80_camera::server::identity::TokenVerifier;
+use eh80_camera::server::login::{LoginService, TokenIssuer};
 use eh80_camera::server::quota::QuotaConfig;
 use eh80_camera::server::{self, AppState, ServerConfig};
 use tracing_subscriber::EnvFilter;
@@ -52,13 +53,36 @@ async fn serve() -> Result<(), Error> {
     let cfg = ServerConfig::from_env()?;
     let provider = Arc::new(BsjClient::from_env()?);
     let verifier = TokenVerifier::new(&cfg.auth)?;
+    let authenticator = BsjAuthenticator::new(Arc::clone(&provider));
     let access = CachedDeviceAccess::new(
         BsjDeviceAccess::new(Arc::clone(&provider)),
         cfg.access_cache_ttl,
     );
+    let login = match &cfg.login {
+        Some(login_cfg) => {
+            let issuer = TokenIssuer::new(
+                &cfg.auth,
+                login_cfg.signing_key.as_deref(),
+                login_cfg.token_ttl,
+            )?;
+            // Falha já na partida se a chave de assinatura não combina com a de verificação.
+            let probe = issuer.issue("0")?;
+            if verifier.verify(&probe).as_deref() != Some("0") {
+                return Err(Error::Config(
+                    "a chave de assinatura não combina com AUTH_JWT_KEY: os tokens emitidos não passariam na validação".into(),
+                ));
+            }
+            Some(LoginService::new(authenticator, issuer))
+        }
+        None => None,
+    };
     let state = AppState::new(provider, verifier, access).with_alarm_quota(QuotaConfig {
         max_requests: cfg.alarm_user_limit_per_min,
         ..QuotaConfig::default()
     });
+    let state = match login {
+        Some(login) => state.with_login(login),
+        None => state,
+    };
     server::serve(state, cfg.bind_addr).await
 }

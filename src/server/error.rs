@@ -49,10 +49,19 @@ impl ApiError {
         let mut e = Self::new(
             StatusCode::TOO_MANY_REQUESTS,
             "quota_exceeded",
-            "muitas consultas de alertas, tente de novo em instantes",
+            "limite de pedidos atingido, tente de novo em instantes",
         );
         e.retry_after_secs = Some(retry_after.as_secs().saturating_add(1));
         e
+    }
+
+    /// Usuário ou senha errados. A mesma resposta para usuário inexistente.
+    pub fn invalid_credentials() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            "invalid_credentials",
+            "usuário ou senha incorretos",
+        )
     }
 
     pub fn status(&self) -> StatusCode {

@@ -18,6 +18,9 @@ Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e
 | `AUTH_JWT_ISSUER` | não | | Se definido, o token precisa trazer este `iss` |
 | `AUTH_JWT_AUDIENCE` | não | | Se definido, o token precisa trazer este `aud` |
 | `ACCESS_CACHE_TTL_SECS` | não | `60` | Quanto tempo a lista de câmeras de um usuário fica em cache. `0` desliga |
+| `AUTH_LOGIN_ENABLED` | não | `false` | `true` liga `POST /api/v1/auth/login` (ver *Login*) |
+| `AUTH_JWT_SIGNING_KEY` ou `AUTH_JWT_SIGNING_KEY_FILE` | com login em RS256 ou ES256 | | Chave **privada** em PEM, para assinar os tokens do login. Em HS256 vale o segredo de `AUTH_JWT_KEY` |
+| `AUTH_TOKEN_TTL_SECS` | não | `3600` | Validade do token emitido, de 60 a 86400 |
 | `ALARM_USER_LIMIT_PER_MIN` | não | `3` | Pedidos de alertas por minuto, por usuário (ver *Alertas*). `0` desliga |
 | `BIND_ADDR` | não | `127.0.0.1:3000` | Endereço e porta do servidor |
 | `BSJ_BASE_URL` | não | `https://y.gpstracktech.com/api` | Troca o endereço da plataforma (testes) |
@@ -33,7 +36,24 @@ O app manda `Authorization: Bearer <token>`. O servidor confere a assinatura e a
 - Com `AUTH_JWT_ISSUER` ou `AUTH_JWT_AUDIENCE`, `iss` e `aud` passam a ser obrigatórios e conferidos.
 - **O padrão é RS256 (chave pública).** Assim este servidor só consegue validar tokens, nunca emiti-los. HS256 funciona, mas quem vazar o segredo daqui consegue forjar tokens.
 
-> **Ainda falta o login.** A BSJ não emite token para o app, então hoje nada emite o token que este servidor valida. O plano (issue #11) é um `POST /api/v1/auth/login` que confirma usuário e senha da BSJ (`getUserKey`), descarta a chave e emite um token curto. Isso depende de saber se `getUserKey` gera uma chave nova a cada chamada.
+## Login
+
+Com `AUTH_LOGIN_ENABLED=true`, o servidor emite o token que ele mesmo valida. **Vem desligado**: sem a variável a rota responde 404 e o servidor continua só validando tokens (como a aplicação original pode emitir).
+
+```json
+POST /api/v1/auth/login
+{ "username": "ana", "password": "..." }
+
+200 { "token": "...", "token_type": "Bearer", "expires_in_secs": 3600 }
+```
+
+- O servidor confere usuário e senha na BSJ (`POST /user/getUserKey`) e pega só o `userId`, que vira o `sub` do token. A `userKey` que a BSJ devolve **nunca é lida**: não é guardada, registrada nem repassada. A senha também não é guardada nem registrada.
+- Credenciais erradas (inclusive usuário que não existe) dão `401` com `invalid_credentials`, sempre a mesma resposta. Falha da BSJ dá `502`/`503`, nunca "senha errada".
+- Cada usuário (nome sem diferenciar maiúsculas) tem 5 tentativas por minuto, certas ou erradas. A sexta dá `429` com `Retry-After`. Isso também deixa um atacante travar o login de outro usuário por um minuto; é o preço de limitar tentativas sem saber o IP.
+- O token vale `AUTH_TOKEN_TTL_SECS`, não há renovação (o app faz login de novo) nem revogação antes de expirar.
+- Em RS256 e ES256 o servidor precisa da chave **privada**, o que tira a garantia de "só consegue validar". Na partida ele assina um token de teste e confere com `AUTH_JWT_KEY`; se as chaves não combinarem, não sobe.
+- **A senha trafega até aqui:** só ligue o login atrás de HTTPS (#8).
+- **Risco não verificado:** não sabemos se `getUserKey` troca a chave de API do usuário a cada chamada. Se trocar, logar com a conta principal invalidaria a `BSJ_API_KEY`. Use só subusuários e teste antes com um descartável (#19).
 
 ## Permissões: quais câmeras o usuário vê
 
@@ -51,6 +71,7 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 | Método | Caminho | Função |
 |---|---|---|
 | GET | `/health` | Saúde do servidor (sem token) |
+| POST | `/api/v1/auth/login` | Troca usuário e senha por um token (só com `AUTH_LOGIN_ENABLED=true`, sem token) |
 | GET | `/api/v1/devices` | Estado das câmeras do usuário |
 | GET | `/api/v1/devices/{id}` | Estado de uma câmera |
 | POST | `/api/v1/devices/{id}/commands` | Envia comando. Devolve 202 e `{ "command_id" }` |

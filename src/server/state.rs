@@ -4,6 +4,7 @@ use std::sync::Arc;
 
 use super::access::DeviceAccess;
 use super::identity::TokenVerifier;
+use super::login::LoginService;
 use super::quota::{QuotaConfig, UserQuota};
 use crate::domain::CameraProvider;
 
@@ -16,6 +17,8 @@ pub struct AppState<P> {
     pub access: Arc<dyn DeviceAccess>,
     /// Cota de consultas de alertas por usuário.
     pub alarm_quota: Arc<UserQuota>,
+    /// `None` com o login desligado (o padrão).
+    pub login: Option<Arc<LoginService>>,
 }
 
 // Implementação manual: `derive(Clone)` exigiria `P: Clone`.
@@ -26,6 +29,7 @@ impl<P> Clone for AppState<P> {
             verifier: Arc::clone(&self.verifier),
             access: Arc::clone(&self.access),
             alarm_quota: Arc::clone(&self.alarm_quota),
+            login: self.login.clone(),
         }
     }
 }
@@ -41,7 +45,14 @@ impl<P: CameraProvider + 'static> AppState<P> {
             verifier: Arc::new(verifier),
             access: Arc::new(access),
             alarm_quota: Arc::new(UserQuota::new(QuotaConfig::default())),
+            login: None,
         }
+    }
+
+    /// Liga `POST /api/v1/auth/login`.
+    pub fn with_login(mut self, login: LoginService) -> Self {
+        self.login = Some(Arc::new(login));
+        self
     }
 
     /// Troca a cota de alertas por usuário (o padrão são 3 pedidos por minuto).

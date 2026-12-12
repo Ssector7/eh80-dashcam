@@ -13,6 +13,7 @@ use eh80_camera::domain::{
 use eh80_camera::server::access::{BoxFuture, DeviceAccess};
 use eh80_camera::server::config::AuthConfig;
 use eh80_camera::server::identity::TokenVerifier;
+use eh80_camera::server::quota::QuotaConfig;
 use eh80_camera::server::{AppState, router};
 use eh80_camera::{Error, Result};
 use http_body_util::BodyExt;
@@ -184,12 +185,17 @@ fn verifier() -> TokenVerifier {
 }
 
 async fn app() -> App {
+    app_with_quota(QuotaConfig::default()).await
+}
+
+async fn app_with_quota(quota: QuotaConfig) -> App {
     let access = Arc::new(FakeAccess::default());
     let state = AppState::new(
         Arc::new(FakeProvider::default()),
         verifier(),
         SharedAccess(Arc::clone(&access)),
-    );
+    )
+    .with_alarm_quota(quota);
     App {
         router: router(state.clone()),
         state,
@@ -780,4 +786,99 @@ async fn limite_da_plataforma_nos_alertas_vira_503_com_retry_after() {
         .await;
     assert_eq!(status, StatusCode::SERVICE_UNAVAILABLE);
     assert!(headers.contains_key(header::RETRY_AFTER));
+}
+
+// ---- Cota de alertas por usuário ----
+
+fn quota(max_requests: u32) -> QuotaConfig {
+    QuotaConfig {
+        max_requests,
+        window: Duration::from_secs(60),
+    }
+}
+
+#[tokio::test]
+async fn cota_por_usuario_responde_429_sem_afetar_os_outros() {
+    let app = app_with_quota(quota(2)).await;
+    app.user("rafa", &["111"]).await;
+    app.user("ana", &["333"]).await;
+    let rafa = app.login("rafa").await;
+    let ana = app.login("ana").await;
+
+    for uri in ["/api/v1/devices/111/alarms", "/api/v1/alarms"] {
+        let (status, ..) = app.call(get(uri, Some(&rafa))).await;
+        assert_eq!(status, StatusCode::OK, "{uri}");
+    }
+    // a cota vale para as duas rotas juntas
+    for uri in ["/api/v1/devices/111/alarms", "/api/v1/alarms"] {
+        let (status, headers, body) = app.call(get(uri, Some(&rafa))).await;
+        assert_eq!(status, StatusCode::TOO_MANY_REQUESTS, "{uri}");
+        assert_eq!(body["error"]["code"], "quota_exceeded");
+        let secs: u64 = headers[header::RETRY_AFTER]
+            .to_str()
+            .unwrap()
+            .parse()
+            .unwrap();
+        assert!((1..=61).contains(&secs), "{secs}");
+    }
+    // a plataforma só viu os dois primeiros pedidos
+    assert_eq!(app.state.provider.alarm_requests.lock().unwrap().len(), 2);
+
+    // outro usuário não é afetado
+    let (status, ..) = app.call(get("/api/v1/alarms", Some(&ana))).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn pedidos_recusados_ou_sem_camera_nao_gastam_a_cota() {
+    let app = app_with_quota(quota(1)).await;
+    app.user("rafa", &["111"]).await;
+    app.user("vazio", &[]).await;
+    let rafa = app.login("rafa").await;
+    let vazio = app.login("vazio").await;
+
+    for _ in 0..3 {
+        // 404 (sem acesso), 400 (parâmetro inválido) e usuário sem câmeras
+        let (status, ..) = app
+            .call(get("/api/v1/devices/999/alarms", Some(&rafa)))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND);
+        let (status, ..) = app
+            .call(get("/api/v1/devices/111/alarms?page=0", Some(&rafa)))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        let (status, ..) = app.call(get("/api/v1/alarms", Some(&vazio))).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    // a única vaga do Rafa continua inteira
+    let (status, ..) = app
+        .call(get("/api/v1/devices/111/alarms", Some(&rafa)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn cota_zero_desliga_o_limite() {
+    let app = app_with_quota(quota(0)).await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    for _ in 0..10 {
+        let (status, ..) = app
+            .call(get("/api/v1/devices/111/alarms", Some(&token)))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+}
+
+#[tokio::test]
+async fn cota_nao_vale_para_as_outras_rotas() {
+    let app = app_with_quota(quota(1)).await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    app.call(get("/api/v1/devices/111/alarms", Some(&token)))
+        .await;
+    for _ in 0..3 {
+        let (status, ..) = app.call(get("/api/v1/devices/111", Some(&token))).await;
+        assert_eq!(status, StatusCode::OK);
+    }
 }

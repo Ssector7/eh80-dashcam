@@ -44,6 +44,17 @@ impl ApiError {
         Self::new(StatusCode::BAD_REQUEST, "bad_request", message)
     }
 
+    /// Cota do usuário esgotada: 429 com `Retry-After`.
+    pub fn quota_exceeded(retry_after: std::time::Duration) -> Self {
+        let mut e = Self::new(
+            StatusCode::TOO_MANY_REQUESTS,
+            "quota_exceeded",
+            "muitas consultas de alertas, tente de novo em instantes",
+        );
+        e.retry_after_secs = Some(retry_after.as_secs().saturating_add(1));
+        e
+    }
+
     pub fn status(&self) -> StatusCode {
         self.status
     }

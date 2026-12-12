@@ -15,6 +15,7 @@ use std::sync::Arc;
 use eh80_camera::bsj::{BsjClient, BsjDeviceAccess};
 use eh80_camera::server::access::CachedDeviceAccess;
 use eh80_camera::server::identity::TokenVerifier;
+use eh80_camera::server::quota::QuotaConfig;
 use eh80_camera::server::{self, AppState, ServerConfig};
 use tracing_subscriber::EnvFilter;
 
@@ -55,6 +56,9 @@ async fn serve() -> Result<(), Error> {
         BsjDeviceAccess::new(Arc::clone(&provider)),
         cfg.access_cache_ttl,
     );
-    let state = AppState::new(provider, verifier, access);
+    let state = AppState::new(provider, verifier, access).with_alarm_quota(QuotaConfig {
+        max_requests: cfg.alarm_user_limit_per_min,
+        ..QuotaConfig::default()
+    });
     server::serve(state, cfg.bind_addr).await
 }

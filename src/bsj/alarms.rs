@@ -142,6 +142,8 @@ impl AlarmRequest<'_> {
     }
 
     /// Chave do cache: tudo que muda a resposta, com os dispositivos em ordem.
+    /// Os horários entram arredondados ao minuto, para pedidos feitos com
+    /// segundos diferentes (o app mandando "agora") dividirem a mesma resposta.
     fn cache_key(&self, endpoint: &str) -> String {
         let mut devices = self.device_ids.to_vec();
         devices.sort_unstable();
@@ -149,8 +151,8 @@ impl AlarmRequest<'_> {
         ids.sort_unstable();
         format!(
             "{endpoint}|{devices:?}|{ids:?}|{}|{}|{}|{}",
-            self.from.timestamp(),
-            self.to.timestamp(),
+            self.from.timestamp().div_euclid(60),
+            self.to.timestamp().div_euclid(60),
             self.page,
             self.page_size
         )

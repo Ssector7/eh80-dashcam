@@ -5,6 +5,7 @@ use std::time::Duration;
 
 use jsonwebtoken::Algorithm;
 
+use super::quota::QuotaConfig;
 use crate::{Error, Result};
 
 pub const ENV_BIND_ADDR: &str = "BIND_ADDR";
@@ -14,6 +15,7 @@ pub const ENV_AUTH_JWT_KEY_FILE: &str = "AUTH_JWT_KEY_FILE";
 pub const ENV_AUTH_JWT_ISSUER: &str = "AUTH_JWT_ISSUER";
 pub const ENV_AUTH_JWT_AUDIENCE: &str = "AUTH_JWT_AUDIENCE";
 pub const ENV_ACCESS_CACHE_TTL_SECS: &str = "ACCESS_CACHE_TTL_SECS";
+pub const ENV_ALARM_USER_LIMIT_PER_MIN: &str = "ALARM_USER_LIMIT_PER_MIN";
 
 /// Tamanho mínimo do segredo HS256, em bytes.
 pub const MIN_HS256_SECRET_LEN: usize = 32;
@@ -34,6 +36,8 @@ pub struct ServerConfig {
     pub auth: AuthConfig,
     /// Quanto tempo a lista de câmeras de um usuário fica em cache.
     pub access_cache_ttl: Duration,
+    /// Pedidos de alertas por minuto, por usuário. `0` desliga a cota.
+    pub alarm_user_limit_per_min: u32,
 }
 
 impl std::fmt::Debug for ServerConfig {
@@ -106,10 +110,18 @@ impl ServerConfig {
             None => 60,
         };
 
+        let alarm_user_limit_per_min: u32 = match optional(ENV_ALARM_USER_LIMIT_PER_MIN) {
+            Some(v) => v.parse().map_err(|e| {
+                Error::Config(format!("{ENV_ALARM_USER_LIMIT_PER_MIN} inválido: {e}"))
+            })?,
+            None => QuotaConfig::default().max_requests,
+        };
+
         Ok(Self {
             bind_addr,
             auth: AuthConfig::from_env()?,
             access_cache_ttl: Duration::from_secs(ttl_secs),
+            alarm_user_limit_per_min,
         })
     }
 }

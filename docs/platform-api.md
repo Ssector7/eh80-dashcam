@@ -2,35 +2,34 @@
 
 Documentação oficial: https://y.gpstracktech.com/api-docs/index.html
 
-> Este arquivo resume só o que já foi lido: introdução, autenticação e *Add Device*. Os demais endpoints (localização, trajetória, vídeo, relatórios) ainda precisam ser lidos e anotados aqui.
+Este arquivo resume a API com todos os endpoints, e detalha os que importam para a câmera EH80 (cadastro, localização, vídeo, alarmes, comandos). Para os demais, consulte a documentação oficial.
 
-## Endereços
+## Convenções
 
-| Uso | URL |
+| Item | Valor |
 |---|---|
-| API REST | `https://y.gpstracktech.com/api` |
-| Vídeo (página de demo) | `https://y.gpstracktech.com/#/videoapi/demo` |
+| Base da API | `https://y.gpstracktech.com/api` |
+| Base do vídeo (páginas) | `https://y.gpstracktech.com` |
+| Formato | UTF-8, JSON, `Content-Type: application/json` |
+| Datas | UTC, `yyyy-MM-dd HH:mm:ss` |
 
-Exemplo: o endpoint `/vehicle/getVehicleList` fica em `https://y.gpstracktech.com/api/vehicle/getVehicleList`.
+Exemplo: `/vehicle/getVehicleList` fica em `https://y.gpstracktech.com/api/vehicle/getVehicleList`.
 
-## Formato
-
-- UTF-8, JSON, `Content-Type: application/json`.
-- Datas em UTC: `yyyy-MM-dd HH:mm:ss`.
-
-## Cabeçalhos obrigatórios
+### Cabeçalhos obrigatórios (todas as chamadas)
 
 | Cabeçalho | Valor |
 |---|---|
 | `key` | chave da API do usuário (segredo) |
 | `version` | `1.0` |
-| `Accept-Language` | `en`, `pt`, `es`, `zh_CN`, `fr`, `de` e outros |
+| `Accept-Language` | `en`, `pt`, `es`, `zh_CN`, `fr`, `de`, `ru` e outros |
 
-## Resposta
+### Resposta
 
 ```json
 { "code": 200, "data": {}, "msg": "Success", "total": null, "extend": null }
 ```
+
+`total` só vem preenchido em relatórios paginados. Em erro, alguns endpoints devolvem também `subCode` (ex.: `access.code.mission`).
 
 | `code` | Significado |
 |---|---|
@@ -38,52 +37,227 @@ Exemplo: o endpoint `/vehicle/getVehicleList` fica em `https://y.gpstracktech.co
 | 400 | Parâmetro inválido |
 | 401 | Sem permissão |
 | 500 | Falha no servidor |
-| 503 | Requisições demais (use retry com backoff) |
+| 503 | Requisições demais (usar retry com backoff) |
 | 504 | Chave ausente ou inválida |
 | 505 | Timeout |
 
-## Autenticação
+### Autenticação
 
-A chave de API é gerada na plataforma, com conta principal: *Monitor > Account > Edit > API Key*. É preciso informar o IP de origem. **A chave dá controle total** sobre usuários, organizações e dispositivos da conta. Nunca a coloque no repositório.
+A chave é gerada na plataforma, com conta principal: *Monitor > Account > Edit > API Key*, informando o IP de origem. Também dá para obter por `POST /user/getUserKey` com usuário e senha (a chamada de exemplo não usa o cabeçalho `key`).
 
-## Módulos
+**A chave dá controle total** sobre usuários, organizações e dispositivos da conta. Nunca a coloque no repositório. Use a variável de ambiente `BSJ_API_KEY`.
 
-- Gerenciamento de dispositivos: adicionar, modificar, excluir, consultar, listar por grupo ou usuário, modelos, tipos de objeto, transferir, renovar.
-- Grupos e usuários.
-- Localização e trajetória: posição em tempo real e histórico.
-- Áudio e vídeo: ao vivo, playback e interfone.
-- Relatórios: alarmes, trajetos, estacionamentos, multimídia.
+Para o SDK de vídeo no navegador, não exponha a chave: use o token temporário (ver *Vídeo*).
 
-## Add Device: `POST /vehicle/addVehicle`
+### Limites de taxa
+
+| Endpoint | Limite |
+|---|---|
+| `GET /track/getTrackList` | 2 chamadas por minuto por usuário; um dispositivo e até 7 dias por consulta |
+| `POST /alarm/getAlarmInfo` | 5 chamadas por minuto por usuário |
+
+Acima disso a API devolve 503.
+
+## Fluxo para colocar a câmera EH80 para funcionar
+
+1. `GET /vehicle/getTerminalType`: achar o modelo da câmera e o protocolo (esperado: 808, `key: 1`).
+2. `GET /vehicle/getDeviceType`: escolher o tipo de objeto (`vehicleType`).
+3. `GET /group/list` (ou `POST /group/add`): obter o `groupId`.
+4. `POST /vehicle/addVehicle`: cadastrar com `terminalNo` = Device ID da câmera (11 dígitos no protocolo 808).
+5. Configurar o `Tcp1` da câmera no Configurator para o servidor da plataforma.
+6. `POST /monitor/getRealTimeInfo`: ver se a câmera ficou online.
+
+## Índice de endpoints
+
+### Dispositivos
+
+| Método | Caminho | Função |
+|---|---|---|
+| POST | `/vehicle/addVehicle` | Adicionar dispositivo |
+| POST | `/vehicle/updateVehicle` | Modificar |
+| GET | `/vehicle/delVehicle` | Excluir |
+| GET | `/vehicle/getVehicle` | Dados de um dispositivo |
+| GET | `/vehicle/getVehicleList` | Listar por grupo (`groupId`) |
+| GET | `/vehicle/getChildVehicle` | Listar por usuário |
+| GET | `/vehicle/getTerminalType` | Modelos e protocolos suportados |
+| GET | `/vehicle/getDeviceType` | Tipos de objeto |
+| POST | `/vehicle/transferVehicle` | Mover ou transferir |
+| POST | `/vehicle/vehicleRecharge` | Renovar |
+
+### Grupos
+
+| Método | Caminho | Função |
+|---|---|---|
+| POST | `/group/add` | Criar grupo |
+| POST | `/group/modify` | Modificar |
+| GET | `/group/remove` | Excluir |
+| GET | `/group/one` | Um grupo |
+| GET | `/group/list` | Listar grupos do usuário |
+| GET | `/monitor/getUserDevice` | Grupos e dispositivos de um usuário |
+
+### Usuários
+
+| Método | Caminho | Função |
+|---|---|---|
+| POST | `/user/addUser` | Criar subusuário |
+| POST | `/user/updateUser` | Atualizar |
+| GET | `/user/delUser` | Excluir |
+| GET | `/user/getUserTree` | Listar usuários |
+| GET | `/user/getCurrentUser` | Usuário atual |
+| GET | `/user/getOne` | Detalhes de um subusuário |
+| POST | `/user/getUserKey` | Obter ID e chave com usuário e senha |
+
+### Localização
+
+| Método | Caminho | Função |
+|---|---|---|
+| POST | `/monitor/getRealTimeInfo` | Posição e estado em tempo real |
+| GET | `/track/getTrackList` | Trajetória histórica |
+
+### Vídeo
+
+| Método | Caminho | Função |
+|---|---|---|
+| POST | `/video/devRecordQuery` | Listar gravações no cartão do dispositivo |
+| POST | `/video/devFtpUpload` | Mandar o dispositivo enviar gravações por FTP |
+| GET | `/cmd/getUploadResult` | Status do envio FTP |
+| GET | `/video/monthlyCalendar` | Dias do mês com gravação |
+| GET | `/video/getAvSdkTempTk` | Token temporário (5 min) para o SDK de áudio e vídeo |
+| GET | `/#/videoapi/demo` | Página de demo (frontend) |
+| GET | `/#/videoapi/demo/doc` | Guia de vídeo (frontend, sem chave) |
+
+### Relatórios e alarmes
+
+| Método | Caminho | Função |
+|---|---|---|
+| GET | `/alarm/getAlarmType` | Tipos de alarme (IDs) |
+| POST | `/alarm/recentlyAdasList` | Eventos de IA recentes |
+| POST | `/alarm/recentlyList` | Alarmes recentes (ativos) |
+| POST | `/alarm/getAlarmInfo` | Alarmes em um intervalo |
+| POST | `/parkingReport/list` | Paradas |
+| POST | `/drivingReport/list` | Condução |
+| POST | `/mileageReport/list` | Quilometragem |
+| POST | `/multi/list` | Multimídia (fotos e vídeos enviados) |
+
+### Comandos ao dispositivo
+
+Todos devolvem `successList` (com `terminalNo` e `commandNo`) e `failList`. O resultado vem depois, por `GET /command/getResult?commandNo=` ou `POST /command/getBatchResult`.
+
+| Método | Caminho | Função |
+|---|---|---|
+| GET | `/command/propertiesQuery` | Atributos do terminal |
+| GET | `/command/wakenDevice` | Acordar dispositivo |
+| GET | `/command/workModeCodeSet` | Modo de trabalho |
+| GET | `/command/instantShot` | Tirar foto agora |
+| POST | `/command/timingPhotoSet` | Fotos temporizadas |
+| GET | `/command/locationIntervalSet` | Intervalo de envio de posição |
+| GET | `/command/backParamSet` | Intervalo de upload |
+| GET | `/command/timezoneSet` | Fuso horário |
+| GET | `/command/textDownload` | Texto ao dispositivo |
+| POST | `/command/customVoiceDownLoad` | Voz personalizada |
+| GET | `/command/travelParamSet` | Excesso de velocidade |
+| GET | `/command/requestCallSos` | Chamada SOS |
+| GET | `/command/phoneMonitor` | Escuta por telefone |
+| POST | `/command/outputControlSet` | Saída (output) |
+| POST | `/command/adasParamSet` | Parâmetros ADAS |
+| POST | `/command/dmsParamSet` | Parâmetros DMS |
+| GET | `/command/bsdParamSet` | Parâmetros BSD |
+| POST | `/command/remoteOperateTerminal` | Operação remota do terminal |
+| GET | `/command/getResult` | Resultado de um comando |
+| POST | `/command/getBatchResult` | Resultado em lote |
+
+Outros comandos documentados, mais específicos de veículo: bluetooth, combustível, CAN bus, calibração AIN, peso, temperatura, zerar quilometragem, corte de óleo e energia, localização para protocolo *wear* (`/command/locationInfoGet`, que **só serve ao protocolo wear**, não à EH80).
+
+### Geofence
+
+`GET /path/list`, `GET /path/one`, `POST /path/add`, `POST /path/modify`, `GET /path/remove`.
+
+### Voz
+
+`POST /voice/addVoice`, `GET /voice/getVoice`.
+
+## Detalhes dos endpoints principais
+
+### Cadastro: `POST /vehicle/addVehicle`
 
 | Campo | Tipo | Obrig. | Observação |
 |---|---|---|---|
-| `groupId` | number | sim | Pegar na API de grupos |
+| `groupId` | number | sim | Do `/group/list` |
 | `plate` | string | sim | Nome do dispositivo |
-| `vehicleType` | number | sim | De *Get Object Types* |
+| `vehicleType` | number | sim | De `/vehicle/getDeviceType` |
 | `terminalNo` | string | sim | Device ID. Protocolo 1 (808): 11, 12 ou 20 dígitos. Protocolos 2 a 6: 15 dígitos |
-| `terminalType` | string | sim | De *Get Device Models* |
-| `cameraNum` | number | sim | 0 se não for dispositivo de vídeo |
+| `terminalType` | string | sim | `name` de `/vehicle/getTerminalType` |
+| `cameraNum` | number | sim | Número de câmeras (0 se não for de vídeo). EH80: 1 |
 | `protocol` | number | sim | 1=808, 2=GT06, 3=V3, 4=WEAR, 5=Teltonika, 6=JIMI |
 | `plateColor` | string | sim | Cor da placa |
-| `sim` | string | não | Número do SIM |
-| `serviceCode` | string | não | Senha de login do app |
-| `Description` | string | não | |
-| `frameNo` | string | não | VIN, único no sistema |
+| `sim`, `serviceCode`, `Description`, `frameNo` | string | não | `frameNo` (VIN) é único no sistema |
 
-Campos de motorista (`driverName`, `driverCard` etc.) estão marcados como em desuso.
+Campos de motorista estão em desuso. Erro comum: `{ "code": 400, "msg": "Device name already exists" }`.
 
-```bash
-curl -X POST "https://y.gpstracktech.com/api/vehicle/addVehicle" \
-  -H "key: $BSJ_API_KEY" \
-  -H "version: 1.0" \
-  -H "Accept-Language: en" \
-  -H "Content-Type: application/json" \
-  -d '{"groupId":1,"plate":"eh80","vehicleType":1,"terminalNo":"<DEVICE_ID>","terminalType":"<MODELO>","cameraNum":1,"protocol":1,"plateColor":"yellow"}'
-```
+### Modelos: `GET /vehicle/getTerminalType`
 
-Resposta de sucesso traz `vehicleId`, `groupId`, `terminalNo`, `cameraLine`, `createTime` e outros. Erro de exemplo: `{ "code": 400, "msg": "Device name already exists" }`.
+Devolve, por modelo: `name`, `terminalTypeAlias`, `protocols` (`value` e `key`), `cameraNum` padrão e `cameraLine` padrão (ex.: `"[1,2,3,4]"`). Use o `name` exato em `terminalType` do `addVehicle`.
+
+### Tempo real: `POST /monitor/getRealTimeInfo`
+
+Corpo: `{ "queryType": "0", "queryParams": ["nome-ou-id"] }`. `queryType`: 0 = nome, 1 = Device ID. Aceita vários dispositivos.
+
+Resposta (`data`): `requestTime`, `onlineNum`, `offlineNum`, `bkdCount` e `list[]`. Cada item traz, entre outros:
+
+| Campo | Significado |
+|---|---|
+| `vehicleState` | 0 offline, 1 em movimento, 2 parado, 3 nunca ficou online, 4 expirado, 5 ocioso |
+| `lon`, `lat`, `speed`, `direct`, `high`, `mileage` | Posição, velocidade (km/h), direção, altitude, quilometragem |
+| `posState` | 0 sem posição, 1 GPS, 2 Wi-Fi, 3 várias torres, 4 uma torre |
+| `devTime` | Hora do dispositivo |
+| `power`, `accState` | Bateria e estado do ACC (0 ligado, 1 desligado) |
+| `gsmSin`, `gsmSinMode`, `netModel` | Sinal, qualidade (0 a 3) e rede (1 2G, 2 3G, 3 4G) |
+| `alarm`, `videoAlarm` | Alarmes |
+| `videoType`, `cameraNum`, `cameraLine` | Dispositivo de vídeo e canais |
+| `expireDate` | Validade do serviço |
+
+### Trajetória: `GET /track/getTrackList`
+
+Parâmetros de consulta: `beginTime`, `endTime` (até 7 dias), `queryType` (0 nome, 1 ID), `queryParam`, `filterTime` (minutos de parada), `stopStatus` (0 filtra, 1 não filtra), `posStatus` (0 só com posição, 1 tudo, 2 só sem posição).
+
+Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`, `speed`, `direct`, `mileage`, `accState`, `positionState`, `runState` (1 andando, 2 parado, 3 ocioso), `stopTime`, `typeAlarm`, `alarmLevelInt` (1 grave a 4 aviso), `returnPass` (1 = dado reenviado depois), `pointType` (1 ocioso, 2 parada), entre outros. Também `trackTotal`, `runTime`, `firstTime`, `lastTime`.
+
+### Vídeo
+
+- **Ao vivo e playback:** é feito no **navegador**, por iframe da página `https://y.gpstracktech.com/#/videoapi/demo` ou pelo SDK de áudio e vídeo. Há SDK separado para Android e iOS. A documentação de vídeo fica em `/#/videoapi/demo/doc` e não exige chave.
+- **Token temporário:** `GET /video/getAvSdkTempTk` devolve `tempTk` (válido por 5 minutos), para usar no SDK no lugar da chave real.
+- **Dispositivo dormindo (AOV):** antes de pedir vídeo ao vivo, acorde-o com `GET /command/wakenDevice?terminalNo=<ID>`. Ao acordar ele envia a posição na hora. Vários IDs separados por vírgula.
+- **Gravações no cartão:** `POST /video/devRecordQuery` com `startTime`, `endTime`, `queryType`, `queryParam`, `channelNo`. Devolve `listFile[]` com `deviceId`, `channel`, `begintime`, `endtime` (formato `yyyyMMddHHmmss`) e `datatype` (0 áudio e vídeo, 1 áudio, 2 vídeo).
+- **Calendário:** `GET /video/monthlyCalendar?terminalNo=<ID>&yearMonth=yy-MM` devolve os dias com gravação, ex.: `"4,20,21"`.
+- **Baixar gravação por FTP:** `POST /video/devFtpUpload` (`startTime`, `endTime`, `queryType`, `queryParam`, `channel`, `datatype`, `codetype` 1 stream principal ou 2 secundário) devolve um `uuid`. Acompanhe em `GET /cmd/getUploadResult?uuid=` (`status`: 0 sucesso com `url`, 1 falha, 2 em andamento, 3 sem arquivo). Os arquivos aparecem depois em `/multi/list`. **O servidor FTP é o da plataforma e não pode ser trocado.**
+
+### Fotos e multimídia
+
+- `GET /command/instantShot?terminalNo=<ID>&text=<canal>,<resolução>`: tira uma foto agora (canal 0 a 16, resolução 1 a 8). Parâmetro opcional `time`.
+- `POST /multi/list`: lista fotos (`type` 0) e vídeos (`type` 1) enviados. Campos: `startTime`, `endTime`, `queryType`, `queryParams[]`, `pageNumber`, `pageSize`. Cada item tem `multiType` indicando a origem (comando da plataforma, temporizada, alarme etc.).
+
+### Alarmes
+
+- `GET /alarm/getAlarmType`: lista os tipos de alarme e seus IDs, usados em `ids` nas consultas.
+- `POST /alarm/getAlarmInfo`: alarmes em um intervalo, sem os ativos. Corpo: `ids[]`, `queryParams[]`, `queryType`, `startTime`, `endTime`, `pageNumber`, `pageSize`. Limite de 5 chamadas por minuto.
+- `POST /alarm/recentlyList`: alarmes ativos e recentes.
+- `POST /alarm/recentlyAdasList`: eventos de IA recentes (ADAS e DMS).
+
+### Comandos úteis para a EH80
+
+- `GET /command/wakenDevice`: acordar.
+- `GET /command/workModeCodeSet?terminalNo=<ID>&workType=<n>`: modo de trabalho. Disponível só para alguns dispositivos 808. Valores: 1 espera, 2 economia inteligente, 3 economia, 4 bateria ultralonga, 5 economia no ponto residente, 6 localizar já, 7 temporizado, 8 relógio, 9 acordar temporizado, 10 despertador, 11 equilibrado, 12 tempo real. Parâmetros extras: `timeInterval` (modo 7 em segundos, modo 9 em minutos), `clockTime` (modo 8, `hh:mm:ss`), `smartModeParam`. Não confirmado se a EH80 aceita todos.
+- `GET /command/locationIntervalSet`, `/command/backParamSet`, `/command/timezoneSet`: intervalos e fuso.
+- `GET /command/propertiesQuery`: pergunta os atributos ao terminal (versão de hardware e firmware, ID, módulo GNSS, entre outros), que chegam em `/command/getResult`.
+- `POST /command/dmsParamSet`, `/command/adasParamSet`: parâmetros de alertas de condução. A EH80 declara detecção de humanos e veículos em AOV; **não confirmei** se ela usa esses comandos.
 
 ## Configuração da câmera
 
-No Configurator, em *Basic Settings*, o campo **Tcp1** define o servidor para onde a câmera envia os dados (protocolo JT808). Ele precisa apontar para o servidor da plataforma, ou para um servidor próprio. O valor de fábrica da unidade testada apontava para outro endereço.
+No Configurator, em *Basic Settings*, o campo **Tcp1** define o servidor para onde a câmera envia os dados (protocolo JT808). Ele precisa apontar para o servidor da plataforma, ou para um servidor próprio.
+
+## Dúvidas em aberto
+
+- Endereço e porta TCP exatos do servidor de dispositivos da plataforma (o domínio é `y.gpstracktech.com`, com "gps"). Confirmar na página de ajuda do Configurator.
+- Nome exato do modelo EH80 em `/vehicle/getTerminalType`, e o `vehicleType` correto.
+- Formato do stream de vídeo ao vivo e se há API de stream direta (a documentação só descreve iframe e SDK).
+- Custo e validade da plataforma (`vehicleRecharge`, `expireDate`).

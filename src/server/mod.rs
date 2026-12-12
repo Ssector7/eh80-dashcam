@@ -5,7 +5,6 @@
 
 pub mod access;
 pub mod config;
-pub mod db;
 pub mod dto;
 pub mod error;
 pub mod identity;
@@ -17,7 +16,6 @@ use std::net::SocketAddr;
 use axum::Router;
 
 pub use config::ServerConfig;
-pub use db::Db;
 pub use state::AppState;
 
 use crate::domain::CameraProvider;

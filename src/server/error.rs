@@ -86,7 +86,7 @@ impl From<Error> for ApiError {
                 "access_error",
                 "falha ao consultar as permissões do usuário",
             ),
-            Error::Database(_) | Error::Config(_) | Error::MissingEnv(_) => Self::new(
+            Error::Config(_) | Error::MissingEnv(_) => Self::new(
                 StatusCode::INTERNAL_SERVER_ERROR,
                 "internal_error",
                 "erro interno do servidor",

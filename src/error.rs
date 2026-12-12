@@ -39,13 +39,9 @@ pub enum Error {
     #[error("comando recusado para o dispositivo {device}: {reason}")]
     CommandRejected { device: String, reason: String },
 
-    /// Falha ao consultar as permissões na aplicação original.
+    /// Falha ao consultar a fonte de permissões.
     #[error("falha ao consultar permissões: {0}")]
     Access(String),
-
-    /// Erro no banco de dados do servidor.
-    #[error("erro de banco de dados: {0}")]
-    Database(#[from] sqlx::Error),
 
     /// Configuração do servidor inválida.
     #[error("configuração inválida: {0}")]

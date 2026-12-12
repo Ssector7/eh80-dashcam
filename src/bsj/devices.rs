@@ -104,3 +104,28 @@ impl BsjClient {
         self.post("/vehicle/addVehicle", vehicle).await
     }
 }
+
+/// Item de `GET /vehicle/getChildVehicle`: um dispositivo do usuário ou de um
+/// subusuário dele. Só os campos usados são tipados.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChildVehicle {
+    pub vehicle_id: i64,
+    pub plate: Option<String>,
+    #[serde(default, deserialize_with = "opt_string_or_number")]
+    pub terminal_no: Option<String>,
+}
+
+impl BsjClient {
+    /// Dispositivos de um usuário e dos subusuários dele.
+    ///
+    /// Com a chave de uma conta principal, `user_id` pode ser qualquer usuário
+    /// abaixo dela. Usuário fora da árvore dá `Error::Unauthorized` (401).
+    pub async fn child_vehicles(&self, user_id: i64) -> Result<Vec<ChildVehicle>> {
+        self.get(
+            "/vehicle/getChildVehicle",
+            &[("userId", user_id.to_string())],
+        )
+        .await
+    }
+}

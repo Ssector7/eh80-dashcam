@@ -3,15 +3,14 @@
 use std::sync::Arc;
 
 use super::access::DeviceAccess;
-use super::db::Db;
 use super::identity::TokenVerifier;
 use crate::domain::CameraProvider;
 
 /// O servidor é genérico no provedor de câmera: a plataforma BSJ na fase 1,
-/// um servidor JT808/JT1078 próprio na fase 2.
+/// um servidor JT808/JT1078 próprio na fase 2. Não guarda dados: usuários e
+/// câmeras vêm da fonte de permissões.
 pub struct AppState<P> {
     pub provider: Arc<P>,
-    pub db: Db,
     pub verifier: Arc<TokenVerifier>,
     pub access: Arc<dyn DeviceAccess>,
 }
@@ -21,7 +20,6 @@ impl<P> Clone for AppState<P> {
     fn clone(&self) -> Self {
         Self {
             provider: Arc::clone(&self.provider),
-            db: self.db.clone(),
             verifier: Arc::clone(&self.verifier),
             access: Arc::clone(&self.access),
         }
@@ -30,14 +28,12 @@ impl<P> Clone for AppState<P> {
 
 impl<P: CameraProvider + 'static> AppState<P> {
     pub fn new(
-        provider: P,
-        db: Db,
+        provider: Arc<P>,
         verifier: TokenVerifier,
         access: impl DeviceAccess + 'static,
     ) -> Self {
         Self {
-            provider: Arc::new(provider),
-            db,
+            provider,
             verifier: Arc::new(verifier),
             access: Arc::new(access),
         }

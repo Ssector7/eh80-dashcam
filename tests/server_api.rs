@@ -13,7 +13,7 @@ use eh80_camera::domain::{
 use eh80_camera::server::access::{BoxFuture, DeviceAccess};
 use eh80_camera::server::config::AuthConfig;
 use eh80_camera::server::identity::TokenVerifier;
-use eh80_camera::server::{AppState, Db, router};
+use eh80_camera::server::{AppState, router};
 use eh80_camera::{Error, Result};
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header, encode};
@@ -146,11 +146,9 @@ fn verifier() -> TokenVerifier {
 }
 
 async fn app() -> App {
-    let db = Db::connect("sqlite::memory:").await.unwrap();
     let access = Arc::new(FakeAccess::default());
     let state = AppState::new(
-        FakeProvider::default(),
-        db,
+        Arc::new(FakeProvider::default()),
         verifier(),
         SharedAccess(Arc::clone(&access)),
     );
@@ -400,7 +398,7 @@ async fn camera_de_outro_usuario_responde_404() {
 // ---- Comandos ----
 
 #[tokio::test]
-async fn envia_comando_e_o_dono_consulta_o_resultado() {
+async fn envia_comando_e_consulta_o_resultado() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
     let token = app.login("rafa").await;
@@ -421,17 +419,20 @@ async fn envia_comando_e_o_dono_consulta_o_resultado() {
     );
 
     let (status, _, body) = app
-        .call(get(&format!("/api/v1/commands/{id}"), Some(&token)))
+        .call(get(
+            &format!("/api/v1/devices/111/commands/{id}"),
+            Some(&token),
+        ))
         .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(body["status"], "succeeded");
 }
 
 #[tokio::test]
-async fn so_quem_enviou_consulta_o_resultado() {
+async fn resultado_do_comando_exige_acesso_a_camera() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
-    app.user("ana", &["111"]).await; // mesma câmera, outro usuário
+    app.user("ana", &["333"]).await; // outra câmera
     let rafa = app.login("rafa").await;
     let ana = app.login("ana").await;
 
@@ -445,14 +446,24 @@ async fn so_quem_enviou_consulta_o_resultado() {
         .await;
     let id = body["command_id"].as_str().unwrap();
 
+    // quem não tem a câmera da rota não consulta
     let (status, ..) = app
-        .call(get(&format!("/api/v1/commands/{id}"), Some(&ana)))
+        .call(get(
+            &format!("/api/v1/devices/111/commands/{id}"),
+            Some(&ana),
+        ))
         .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
-    let (status, ..) = app
-        .call(get("/api/v1/commands/desconhecido", Some(&rafa)))
-        .await;
-    assert_eq!(status, StatusCode::NOT_FOUND);
+    // IDs de comando com caracteres estranhos nem chegam à plataforma
+    for ruim in ["a%2Fb", "x.y", "a%20b", "%3Bdrop"] {
+        let (status, ..) = app
+            .call(get(
+                &format!("/api/v1/devices/111/commands/{ruim}"),
+                Some(&rafa),
+            ))
+            .await;
+        assert_eq!(status, StatusCode::NOT_FOUND, "{ruim}");
+    }
 }
 
 #[tokio::test]

@@ -10,10 +10,12 @@
 use std::process::ExitCode;
 
 use eh80_camera::Error;
-use eh80_camera::bsj::BsjClient;
-use eh80_camera::server::access::HttpDeviceAccess;
+use std::sync::Arc;
+
+use eh80_camera::bsj::{BsjClient, BsjDeviceAccess};
+use eh80_camera::server::access::CachedDeviceAccess;
 use eh80_camera::server::identity::TokenVerifier;
-use eh80_camera::server::{self, AppState, Db, ServerConfig};
+use eh80_camera::server::{self, AppState, ServerConfig};
 use tracing_subscriber::EnvFilter;
 
 #[tokio::main]
@@ -47,10 +49,12 @@ async fn main() -> ExitCode {
 
 async fn serve() -> Result<(), Error> {
     let cfg = ServerConfig::from_env()?;
-    let provider = BsjClient::from_env()?;
-    let db = Db::connect(&cfg.database_url).await?;
+    let provider = Arc::new(BsjClient::from_env()?);
     let verifier = TokenVerifier::new(&cfg.auth)?;
-    let access = HttpDeviceAccess::new(&cfg.access)?;
-    let state = AppState::new(provider, db, verifier, access);
+    let access = CachedDeviceAccess::new(
+        BsjDeviceAccess::new(Arc::clone(&provider)),
+        cfg.access_cache_ttl,
+    );
+    let state = AppState::new(provider, verifier, access);
     server::serve(state, cfg.bind_addr).await
 }

@@ -11,9 +11,9 @@ Um app mobile (e depois web) para ver a câmera EH80 e mandar comandos, com um b
 
 ```
 Fase 1
-App mobile ──(JWT da aplicação original)──> Backend Rust (axum) ──(chave BSJ)──> Plataforma BSJ ──4G──> EH80
+App mobile ──(login da BSJ → token curto)──> Backend Rust (axum, sem banco) ──(chave BSJ)──> Plataforma BSJ ──4G──> EH80
                                               │
-                                              └─ permissões ──> Aplicação original (usuários e câmeras)
+                                              └─ permissões (getChildVehicle) ──> Plataforma BSJ
 Web (futuro) ───────────────────────────┘
 
 Fase 2
@@ -93,7 +93,7 @@ Pontos a decidir antes de começar:
 | JSON | `serde`, `serde_json` |
 | Datas | `chrono` |
 | Erros | `thiserror`, `anyhow` |
-| Banco | `sqlx` (SQLite no começo, Postgres depois) |
+| Banco | nenhum na fase 1; `sqlx` (Postgres) na fase 2 |
 | Validação de JWT | `jsonwebtoken` (HS256, RS256, ES256) |
 | Logs | `tracing` |
 | Fase 2 (JT808) | `tokio`, `bytes`, `tokio-util` (codec) |
@@ -114,7 +114,7 @@ Cuidados:
 ## Ordem de trabalho
 
 1. Cliente da plataforma em Rust (`BsjPlatform`) e os tipos do domínio.
-2. Backend `axum` com leitura de posição, comandos e vídeo. Identidade e permissões vêm da aplicação original (ver `docs/server.md`).
+2. Backend `axum` com leitura de posição, comandos e vídeo. Na fase 1 é sem banco: usuários e câmeras vêm da BSJ (ver `docs/server.md`).
 3. App mobile mínimo: mapa e posição.
 4. Estudo do SDK de vídeo mobile e integração.
 5. Alarmes e notificações push.

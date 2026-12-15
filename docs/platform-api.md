@@ -244,6 +244,14 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
 - **Ao vivo e playback:** é feito no **navegador**, por iframe da página `https://y.gpstracktech.com/#/videoapi/demo` ou pelo SDK de áudio e vídeo. Há SDK separado para Android e iOS. A documentação de vídeo fica em `/#/videoapi/demo/doc` e não exige chave.
 - **SDK mobile não suporta a EH80:** a BSJ confirmou em 2026-12-14 que a EH80 ainda não é suportada pelo SDK de Android e iOS ("currently not supported, we have to add it to the SDK"), sem previsão. Para o app sobram o iframe em WebView e o servidor JT1078 próprio (issue #4).
 - **Token temporário:** `GET /video/getAvSdkTempTk` devolve `tempTk` (válido por 5 minutos), para usar no SDK no lugar da chave real.
+- **Iframe testado com a EH80 (2026-12-14):** ao vivo e playback funcionam embutidos em outra origem, com o `tempTk` no lugar da chave.
+  - Ao vivo: `https://y.gpstracktech.com/#/videoapi/real?param=<RealParam>&config=<StreamConfig>&videoFormat=98&isSleep=0&t=<ms>`. Playback: `/#/videoapi/rec` com `begintime`/`endtime` vindos do `devRecordQuery`. `param` e `config` vão como JSON (`JSON.stringify`); os tipos estão em `/#/videoapi/demo/doc`.
+  - `config`: `{"url":"wss://y.gpstracktech.com/videows/","apiToken":"<tempTk>","apiName":"<nome livre>","lang":"en"}`. `param` ao vivo: `{"device":"<ID>","channel":1,"codetype":1}` (`codetype` 0 principal, 1 secundário).
+  - Stream secundário 1280x720 a 25 fps; principal 1920x1080. H264. O player começa mudo, por isso o autoplay passa.
+  - **Sem áudio:** nenhum dos dois streams trouxe áudio, embora a câmera tenha microfone (issue a parte).
+  - **Validade do token:** o token só vale para abrir a conexão. Um stream aberto continua depois dos 5 minutos, mas uma conexão nova com token vencido falha com "Not logged in". Pedir o token de novo antes do vencimento devolve o **mesmo** token, com o mesmo `createTime`, sem renovar o prazo. Peça o token logo antes de abrir o player.
+  - O vídeo estica para preencher o iframe: o container precisa ter proporção 16:9.
+  - Testado em navegador desktop e com viewport e user agent de Android emulados. WebView real em Android e iOS (tela cheia, autoplay no iOS) ainda não foi testado (issue #24).
 - **Dispositivo dormindo (AOV):** antes de pedir vídeo ao vivo, acorde-o com `GET /command/wakenDevice?terminalNo=<ID>`. Ao acordar ele envia a posição na hora. Vários IDs separados por vírgula.
 - **Gravações no cartão:** `POST /video/devRecordQuery` com `startTime`, `endTime`, `queryType`, `queryParam`, `channelNo`. Devolve `listFile[]` com `deviceId`, `channel`, `begintime`, `endtime` (formato `yyyyMMddHHmmss`) e `datatype` (0 áudio e vídeo, 1 áudio, 2 vídeo).
 - **Calendário:** `GET /video/monthlyCalendar?terminalNo=<ID>&yearMonth=yy-MM` devolve os dias com gravação, ex.: `"4,20,21"`.

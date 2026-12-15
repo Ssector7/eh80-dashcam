@@ -64,10 +64,14 @@ async fn serve() -> Result<(), Error> {
                 &cfg.auth,
                 login_cfg.signing_key.as_deref(),
                 login_cfg.token_ttl,
-            )?;
+            )?
+            .with_refresh_ttl(login_cfg.refresh_ttl);
             // Falha já na partida se a chave de assinatura não combina com a de verificação.
             let probe = issuer.issue("0")?;
-            if verifier.verify(&probe).as_deref() != Some("0") {
+            let refresh_probe = issuer.issue_refresh("0")?;
+            if verifier.verify(&probe).as_deref() != Some("0")
+                || verifier.verify_refresh(&refresh_probe).as_deref() != Some("0")
+            {
                 return Err(Error::Config(
                     "a chave de assinatura não combina com AUTH_JWT_KEY: os tokens emitidos não passariam na validação".into(),
                 ));
@@ -76,10 +80,12 @@ async fn serve() -> Result<(), Error> {
         }
         None => None,
     };
-    let state = AppState::new(provider, verifier, access).with_alarm_quota(QuotaConfig {
-        max_requests: cfg.alarm_user_limit_per_min,
-        ..QuotaConfig::default()
-    });
+    let state = AppState::new(provider, verifier, access)
+        .with_alarm_quota(QuotaConfig {
+            max_requests: cfg.alarm_user_limit_per_min,
+            ..QuotaConfig::default()
+        })
+        .with_cors(cfg.cors_allowed_origins.clone());
     let state = match login {
         Some(login) => state.with_login(login),
         None => state,

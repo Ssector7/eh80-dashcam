@@ -19,6 +19,8 @@ pub struct AppState<P> {
     pub alarm_quota: Arc<UserQuota>,
     /// `None` com o login desligado (o padrão).
     pub login: Option<Arc<LoginService>>,
+    /// Origens aceitas pelo CORS. Vazio (o padrão) desliga o CORS.
+    pub cors_allowed_origins: Arc<[String]>,
 }
 
 // Implementação manual: `derive(Clone)` exigiria `P: Clone`.
@@ -30,6 +32,7 @@ impl<P> Clone for AppState<P> {
             access: Arc::clone(&self.access),
             alarm_quota: Arc::clone(&self.alarm_quota),
             login: self.login.clone(),
+            cors_allowed_origins: Arc::clone(&self.cors_allowed_origins),
         }
     }
 }
@@ -46,10 +49,11 @@ impl<P: CameraProvider + 'static> AppState<P> {
             access: Arc::new(access),
             alarm_quota: Arc::new(UserQuota::new(QuotaConfig::default())),
             login: None,
+            cors_allowed_origins: Arc::from([]),
         }
     }
 
-    /// Liga `POST /api/v1/auth/login`.
+    /// Liga `POST /api/v1/auth/login` e `POST /api/v1/auth/refresh`.
     pub fn with_login(mut self, login: LoginService) -> Self {
         self.login = Some(Arc::new(login));
         self
@@ -58,6 +62,12 @@ impl<P: CameraProvider + 'static> AppState<P> {
     /// Troca a cota de alertas por usuário (o padrão são 3 pedidos por minuto).
     pub fn with_alarm_quota(mut self, config: QuotaConfig) -> Self {
         self.alarm_quota = Arc::new(UserQuota::new(config));
+        self
+    }
+
+    /// Liga o CORS para estas origens (`https://host[:porta]`), para a versão web.
+    pub fn with_cors(mut self, origins: Vec<String>) -> Self {
+        self.cors_allowed_origins = origins.into();
         self
     }
 }

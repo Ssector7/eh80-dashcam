@@ -7,7 +7,7 @@ use eh80_camera::Error;
 use eh80_camera::bsj::BsjAuthenticator;
 use eh80_camera::server::login::Authenticator;
 use serde_json::json;
-use wiremock::matchers::{body_json, header, method, path};
+use wiremock::matchers::{body_json, header, method, path, query_param};
 use wiremock::{Mock, MockServer};
 
 async fn mock_login(server: &MockServer, reply: wiremock::ResponseTemplate) {
@@ -75,4 +75,49 @@ async fn resposta_sem_id_e_erro() {
     let server = MockServer::start().await;
     mock_login(&server, ok(json!({ "userKey": "k" }))).await;
     assert!(client(&server).verify_user("ana", "s3nha!").await.is_err());
+}
+
+// ---- Usuário ainda ativo (renovação do token) ----
+
+async fn mock_child_vehicles(server: &MockServer, reply: wiremock::ResponseTemplate) {
+    Mock::given(method("GET"))
+        .and(path("/api/vehicle/getChildVehicle"))
+        .and(query_param("userId", "26"))
+        .respond_with(reply)
+        .expect(1)
+        .mount(server)
+        .await;
+}
+
+#[tokio::test]
+async fn usuario_da_conta_continua_ativo_mesmo_sem_cameras() {
+    let server = MockServer::start().await;
+    mock_child_vehicles(&server, ok(json!([]))).await;
+    let auth = BsjAuthenticator::new(Arc::new(client(&server)));
+    assert!(auth.is_active("26").await.unwrap());
+}
+
+#[tokio::test]
+async fn usuario_fora_da_conta_fica_inativo() {
+    let server = MockServer::start().await;
+    mock_child_vehicles(&server, code(401, "Unauthorized")).await;
+    let auth = BsjAuthenticator::new(Arc::new(client(&server)));
+    assert!(!auth.is_active("26").await.unwrap());
+}
+
+#[tokio::test]
+async fn falha_da_plataforma_nao_vira_usuario_inativo() {
+    let server = MockServer::start().await;
+    mock_child_vehicles(&server, code(504, "Author key invalid")).await;
+    let auth = BsjAuthenticator::new(Arc::new(client(&server)));
+    assert!(auth.is_active("26").await.is_err());
+}
+
+#[tokio::test]
+async fn id_nao_numerico_e_inativo_sem_chamar_a_plataforma() {
+    let server = MockServer::start().await; // sem mocks: qualquer chamada falharia
+    let auth = BsjAuthenticator::new(Arc::new(client(&server)));
+    for id in ["rafa", "1,2", ""] {
+        assert!(!auth.is_active(id).await.unwrap(), "{id:?}");
+    }
 }

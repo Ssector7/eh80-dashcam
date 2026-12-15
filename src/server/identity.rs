@@ -1,8 +1,8 @@
-//! Identidade do usuário: valida o token JWT emitido pela aplicação original.
+//! Identidade do usuário: valida o token JWT do app.
 //!
-//! Este servidor **não emite tokens nem guarda usuários**. Ele só confere a
-//! assinatura e a validade do token que a aplicação original entregou ao app,
-//! e usa o campo `sub` como ID do usuário.
+//! O token vem da aplicação original ou do login deste servidor (quando
+//! ligado). Aqui só se confere a assinatura, a validade e o corte global, e o
+//! campo `sub` vira o ID do usuário.
 
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -19,30 +19,51 @@ use crate::{Error, Result};
 /// Tamanho máximo aceito para o ID do usuário (`sub`).
 const MAX_USER_ID_LEN: usize = 256;
 
+/// Valor do claim [`TOKEN_USE_CLAIM`] nos tokens de renovação.
+pub const REFRESH_TOKEN_USE: &str = "refresh";
+/// Claim que separa o token de renovação do token de acesso.
+pub const TOKEN_USE_CLAIM: &str = "token_use";
+
 #[derive(Deserialize)]
 struct Claims {
     sub: String,
+    iat: Option<i64>,
+    token_use: Option<String>,
 }
 
-/// Confere tokens da aplicação original.
+/// Que tipo de token a rota espera.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum TokenKind {
+    /// Token de acesso: sem `token_use` (aplicação original) ou `access`.
+    Access,
+    /// Token de renovação, emitido só pelo login deste servidor.
+    Refresh,
+}
+
+/// Confere os tokens.
 pub struct TokenVerifier {
-    key: DecodingKey,
+    /// Chave atual e, durante uma rotação, a anterior.
+    keys: Vec<DecodingKey>,
     validation: Validation,
+    not_before: Option<i64>,
+}
+
+fn decoding_key(algorithm: Algorithm, key: &str) -> Result<DecodingKey> {
+    match algorithm {
+        Algorithm::HS256 => DecodingKey::from_secret(key.as_bytes()),
+        Algorithm::RS256 => DecodingKey::from_rsa_pem(key.as_bytes()),
+        Algorithm::ES256 => DecodingKey::from_ec_pem(key.as_bytes()),
+        other => return Err(Error::Config(format!("algoritmo {other:?} não suportado"))),
+    }
+    .map_err(|e| Error::Config(format!("chave do JWT inválida: {e}")))
 }
 
 impl TokenVerifier {
     pub fn new(config: &AuthConfig) -> Result<Self> {
-        let key_error =
-            |e: jsonwebtoken::errors::Error| Error::Config(format!("chave do JWT inválida: {e}"));
-        let key = match config.algorithm {
-            Algorithm::HS256 => DecodingKey::from_secret(config.key.as_bytes()),
-            Algorithm::RS256 => DecodingKey::from_rsa_pem(config.key.as_bytes()),
-            Algorithm::ES256 => DecodingKey::from_ec_pem(config.key.as_bytes()),
-            other => {
-                return Err(Error::Config(format!("algoritmo {other:?} não suportado")));
-            }
+        let mut keys = vec![decoding_key(config.algorithm, &config.key)?];
+        if let Some(previous) = &config.previous_key {
+            keys.push(decoding_key(config.algorithm, previous)?);
         }
-        .map_err(key_error)?;
 
         // Só o algoritmo configurado é aceito: isso impede trocar RS256 por
         // HS256 usando a chave pública como segredo.
@@ -62,13 +83,46 @@ impl TokenVerifier {
         }
         validation.set_required_spec_claims(&required);
 
-        Ok(Self { key, validation })
+        Ok(Self {
+            keys,
+            validation,
+            not_before: config.not_before,
+        })
     }
 
-    /// Devolve o ID do usuário se o token for válido e não tiver expirado.
+    /// Devolve o ID do usuário se o token de acesso for válido e não tiver expirado.
     pub fn verify(&self, token: &str) -> Option<String> {
-        let data = decode::<Claims>(token, &self.key, &self.validation).ok()?;
-        let id = data.claims.sub;
+        self.check(token, TokenKind::Access)
+    }
+
+    /// Como [`Self::verify`], mas para o token de renovação. Um não vale pelo outro.
+    pub fn verify_refresh(&self, token: &str) -> Option<String> {
+        self.check(token, TokenKind::Refresh)
+    }
+
+    fn check(&self, token: &str, kind: TokenKind) -> Option<String> {
+        let claims = self
+            .keys
+            .iter()
+            .find_map(|key| decode::<Claims>(token, key, &self.validation).ok())?
+            .claims;
+
+        let token_kind = match claims.token_use.as_deref() {
+            None | Some("access") => TokenKind::Access,
+            Some(REFRESH_TOKEN_USE) => TokenKind::Refresh,
+            Some(_) => return None,
+        };
+        if token_kind != kind {
+            return None;
+        }
+        if let Some(cutoff) = self.not_before {
+            // Com o corte, token sem `iat` é recusado: não dá para saber quando foi emitido.
+            if claims.iat? < cutoff {
+                return None;
+            }
+        }
+
+        let id = claims.sub;
         let valid =
             !id.is_empty() && id.len() <= MAX_USER_ID_LEN && !id.chars().any(char::is_control);
         valid.then_some(id)

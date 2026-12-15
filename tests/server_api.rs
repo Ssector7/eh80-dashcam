@@ -134,7 +134,8 @@ impl CameraProvider for FakeProvider {
     }
 }
 
-/// Autenticador falso: `ana` com a senha `s3nha!` é o usuário `rafa`. A senha `queda` simula falha da fonte.
+/// Autenticador falso: com a senha `s3nha!`, `ana` é o usuário `rafa`, `bia` é
+/// `inativo` e `cai` é `instavel`. A senha `queda` simula falha da fonte.
 struct FakeAuthenticator;
 
 impl Authenticator for FakeAuthenticator {
@@ -147,7 +148,23 @@ impl Authenticator for FakeAuthenticator {
             if password == "queda" {
                 return Err(Error::Access("segredo-interno-da-plataforma".into()));
             }
-            Ok((user_name == "ana" && password == "s3nha!").then(|| "rafa".to_owned()))
+            let id = match (user_name, password) {
+                ("ana", "s3nha!") => "rafa",
+                ("bia", "s3nha!") => "inativo",
+                ("cai", "s3nha!") => "instavel",
+                _ => return Ok(None),
+            };
+            Ok(Some(id.to_owned()))
+        })
+    }
+
+    /// `inativo` foi desativado na fonte depois do login; com `instavel` a fonte falha.
+    fn is_active<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            match user_id {
+                "instavel" => Err(Error::Access("segredo-interno-da-plataforma".into())),
+                id => Ok(id != "inativo"),
+            }
         })
     }
 }
@@ -199,6 +216,8 @@ fn verifier() -> TokenVerifier {
         key: SECRET.into(),
         issuer: None,
         audience: None,
+        previous_key: None,
+        not_before: None,
     })
     .unwrap()
 }
@@ -913,6 +932,8 @@ fn hs_config() -> AuthConfig {
         key: SECRET.into(),
         issuer: None,
         audience: None,
+        previous_key: None,
+        not_before: None,
     }
 }
 
@@ -1002,6 +1023,8 @@ async fn login_com_chave_assimetrica_e_issuer_e_audience() {
         key: ES_PUBLIC.into(),
         issuer: Some("eh80".into()),
         audience: Some("app".into()),
+        previous_key: None,
+        not_before: None,
     };
     let app = app_with_login(config, Some(ES_PRIVATE)).await;
     app.user("rafa", &["111"]).await;
@@ -1019,6 +1042,8 @@ async fn emissor_assimetrico_exige_chave_privada() {
         key: ES_PUBLIC.into(),
         issuer: None,
         audience: None,
+        previous_key: None,
+        not_before: None,
     };
     assert!(TokenIssuer::new(&config, None, Duration::from_secs(60)).is_err());
     assert!(TokenIssuer::new(&config, Some("lixo"), Duration::from_secs(60)).is_err());
@@ -1147,4 +1172,259 @@ async fn active_recusa_combinacoes_sem_sentido() {
         assert_eq!(body["error"]["code"], "bad_request");
     }
     assert!(app.state.provider.alarm_requests.lock().unwrap().is_empty());
+}
+
+// ---- Renovação do token ----
+
+fn refresh_request(refresh_token: &str) -> Request<Body> {
+    json_request(
+        "POST",
+        "/api/v1/auth/refresh",
+        None,
+        json!({ "refresh_token": refresh_token }),
+    )
+}
+
+/// Faz login e devolve (token de acesso, token de renovação).
+async fn login_tokens(app: &App, user: &str) -> (String, String) {
+    let (status, _, body) = app.call(login_request(user, "s3nha!")).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    (
+        body["token"].as_str().unwrap().to_owned(),
+        body["refresh_token"].as_str().unwrap().to_owned(),
+    )
+}
+
+#[tokio::test]
+async fn login_entrega_token_de_renovacao() {
+    let app = app_with_login(hs_config(), None).await;
+    let (_, _, body) = app.call(login_request("ana", "s3nha!")).await;
+    assert!(body["refresh_token"].is_string(), "{body}");
+    assert_eq!(body["refresh_expires_in_secs"], 7 * 86_400);
+}
+
+#[tokio::test]
+async fn renovacao_entrega_novo_token_de_acesso() {
+    let app = app_with_login(hs_config(), None).await;
+    app.user("rafa", &["111"]).await;
+    let (_, refresh) = login_tokens(&app, "ana").await;
+
+    let (status, headers, body) = app.call(refresh_request(&refresh)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+    assert_eq!(body["expires_in_secs"], 900);
+    // o token de renovação não muda: ele expira na data fixada no login
+    assert!(body.get("refresh_token").is_none(), "{body}");
+
+    let token = body["token"].as_str().unwrap();
+    let (status, ..) = app.call(get("/api/v1/devices", Some(token))).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn token_de_renovacao_nao_serve_como_acesso_e_vice_versa() {
+    let app = app_with_login(hs_config(), None).await;
+    app.user("rafa", &["111"]).await;
+    let (access, refresh) = login_tokens(&app, "ana").await;
+
+    let (status, ..) = app.call(get("/api/v1/devices", Some(&refresh))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // nem o token de acesso, nem o da aplicação original servem para renovar
+    for token in [access, mint(SECRET, "rafa", 3600)] {
+        let (status, _, body) = app.call(refresh_request(&token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+        assert_eq!(body["error"]["code"], "unauthorized");
+    }
+}
+
+#[tokio::test]
+async fn renovacao_recusa_usuario_desativado_na_fonte() {
+    let app = app_with_login(hs_config(), None).await;
+    let (_, refresh) = login_tokens(&app, "bia").await;
+    let (status, _, body) = app.call(refresh_request(&refresh)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(body["error"]["code"], "unauthorized");
+}
+
+#[tokio::test]
+async fn falha_da_fonte_na_renovacao_vira_502() {
+    let app = app_with_login(hs_config(), None).await;
+    let (_, refresh) = login_tokens(&app, "cai").await;
+    let (status, _, body) = app.call(refresh_request(&refresh)).await;
+    assert_eq!(status, StatusCode::BAD_GATEWAY);
+    assert!(!body.to_string().contains("segredo-interno"), "{body}");
+}
+
+#[tokio::test]
+async fn renovacao_valida_o_corpo_e_o_token() {
+    let app = app_with_login(hs_config(), None).await;
+    for body in [json!({}), json!({ "refresh_token": 1 })] {
+        let (status, ..) = app
+            .call(json_request("POST", "/api/v1/auth/refresh", None, body))
+            .await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
+    for token in ["", "lixo", &"a".repeat(5000)] {
+        let (status, ..) = app.call(refresh_request(token)).await;
+        assert_eq!(status, StatusCode::UNAUTHORIZED);
+    }
+}
+
+#[tokio::test]
+async fn renovacao_limita_pedidos_por_usuario() {
+    let app = app_with_login(hs_config(), None).await;
+    let (_, refresh) = login_tokens(&app, "ana").await;
+    for _ in 0..10 {
+        let (status, ..) = app.call(refresh_request(&refresh)).await;
+        assert_eq!(status, StatusCode::OK);
+    }
+    let (status, headers, body) = app.call(refresh_request(&refresh)).await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(body["error"]["code"], "quota_exceeded");
+    assert!(headers.contains_key(header::RETRY_AFTER));
+}
+
+#[tokio::test]
+async fn renovacao_desligada_responde_404() {
+    let app = app().await;
+    let (status, ..) = app.call(refresh_request("qualquer")).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn corte_global_derruba_tokens_de_acesso_e_de_renovacao() {
+    // Tokens emitidos antes do corte.
+    let app = app_with_login(hs_config(), None).await;
+    app.user("rafa", &["111"]).await;
+    let (access, refresh) = login_tokens(&app, "ana").await;
+
+    // O servidor reinicia com AUTH_TOKENS_NOT_BEFORE depois da emissão.
+    let config = AuthConfig {
+        not_before: Some(chrono::Utc::now().timestamp() + 1),
+        ..hs_config()
+    };
+    let app = app_with_login(config, None).await;
+    app.user("rafa", &["111"]).await;
+    let (status, ..) = app.call(get("/api/v1/devices", Some(&access))).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, ..) = app.call(refresh_request(&refresh)).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+}
+
+// ---- Camadas HTTP: cabeçalhos, limite de corpo e CORS ----
+
+#[tokio::test]
+async fn respostas_levam_cabecalhos_de_seguranca() {
+    let app = app().await;
+    for req in [get("/health", None), get("/api/v1/devices", None)] {
+        let (_, headers, _) = app.call(req).await;
+        assert_eq!(headers[header::X_CONTENT_TYPE_OPTIONS], "nosniff");
+        assert_eq!(headers[header::X_FRAME_OPTIONS], "DENY");
+        assert_eq!(headers[header::REFERRER_POLICY], "no-referrer");
+        assert_eq!(headers[header::CACHE_CONTROL], "no-store");
+        assert!(
+            headers[header::CONTENT_SECURITY_POLICY]
+                .to_str()
+                .unwrap()
+                .contains("default-src 'none'")
+        );
+    }
+}
+
+#[tokio::test]
+async fn corpo_grande_demais_responde_413_no_formato_da_api() {
+    let app = app_with_login(hs_config(), None).await;
+    let big = "a".repeat(eh80_camera::server::MAX_BODY_BYTES);
+    let (status, _, body) = app.call(login_request("ana", &big)).await;
+    assert_eq!(status, StatusCode::PAYLOAD_TOO_LARGE);
+    assert_eq!(body["error"]["code"], "payload_too_large");
+}
+
+async fn app_with_cors(origins: &[&str]) -> App {
+    let access = Arc::new(FakeAccess::default());
+    let state = AppState::new(
+        Arc::new(FakeProvider::default()),
+        verifier(),
+        SharedAccess(Arc::clone(&access)),
+    )
+    .with_cors(origins.iter().map(|o| (*o).to_owned()).collect());
+    App {
+        router: router(state.clone()),
+        state,
+        access,
+    }
+}
+
+fn preflight(origin: &str) -> Request<Body> {
+    Request::builder()
+        .method("OPTIONS")
+        .uri("/api/v1/devices")
+        .header(header::ORIGIN, origin)
+        .header(header::ACCESS_CONTROL_REQUEST_METHOD, "GET")
+        .header(header::ACCESS_CONTROL_REQUEST_HEADERS, "authorization")
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn cors_aceita_so_as_origens_configuradas() {
+    let app = app_with_cors(&["https://app.exemplo.com"]).await;
+
+    let (status, headers, _) = app.call(preflight("https://app.exemplo.com")).await;
+    assert!(status.is_success(), "{status}");
+    assert_eq!(
+        headers[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "https://app.exemplo.com"
+    );
+    assert!(
+        headers[header::ACCESS_CONTROL_ALLOW_HEADERS]
+            .to_str()
+            .unwrap()
+            .contains("authorization")
+    );
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_CREDENTIALS));
+
+    // resposta de erro também leva o cabeçalho, para o app web ler o erro
+    let req = Request::builder()
+        .uri("/api/v1/devices")
+        .header(header::ORIGIN, "https://app.exemplo.com")
+        .body(Body::empty())
+        .unwrap();
+    let (status, headers, _) = app.call(req).await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(
+        headers[header::ACCESS_CONTROL_ALLOW_ORIGIN],
+        "https://app.exemplo.com"
+    );
+
+    let (_, headers, _) = app.call(preflight("https://malicioso.exemplo")).await;
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+}
+
+#[tokio::test]
+async fn sem_origens_configuradas_nao_ha_cors() {
+    let app = app().await;
+    let (_, headers, _) = app.call(preflight("https://app.exemplo.com")).await;
+    assert!(!headers.contains_key(header::ACCESS_CONTROL_ALLOW_ORIGIN));
+}
+
+#[test]
+fn origens_do_cors_sao_validadas() {
+    use eh80_camera::server::config::parse_cors_origins;
+    assert_eq!(
+        parse_cors_origins(" https://app.exemplo.com , http://localhost:5173 ").unwrap(),
+        ["https://app.exemplo.com", "http://localhost:5173"]
+    );
+    for bad in [
+        "*",
+        "app.exemplo.com",
+        "https://app.exemplo.com/",
+        "https://app.exemplo.com/caminho",
+        "https://App.Exemplo.com",
+        "ftp://app.exemplo.com",
+        "https://",
+    ] {
+        assert!(parse_cors_origins(bad).is_err(), "{bad}");
+    }
 }

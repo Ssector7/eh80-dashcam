@@ -31,3 +31,17 @@ Fonte: `docs/vendor-pdfs/The_Datasheet_Of_EH_80_68923cd5ba.pdf` (V1.0.3).
 - A ponte USB-serial é um **FTDI FT4232H** (`VID_0403&PID_6011`), que expõe 4 portas COM.
 - O Configurator mostra, em Device Info: tipo, IMEI, Device ID, tensão, temperatura, versões, contagem de reinícios, estado do GNSS e do GPRS, e o servidor TCP configurado.
 - O servidor TCP vem de fábrica apontando para um endereço de terceiros. Troque em *Basic Settings* antes de ligar a câmera numa rede real.
+
+## Chip e APN
+
+Testado em 2026-12-14 com um chip M2M da Datatem (operadora Claro, portal BR Captura).
+
+- O APN que funcionou foi **`inlog.claro.com.br`**, com usuário `datatem` e senha `datatem`. No folheto da Datatem, esse APN aparece como "banda larga" da Claro.
+- Antes disso, com `iot.datatem.com.br` (o APN M2M do folheto) e com `m2m.brcap.com.br` (o APN que o portal mostra para a linha), a câmera registrava na rede mas não tinha tráfego de dados. Não sabemos se esses APNs funcionariam com o reboot do próximo item.
+- **Depois de trocar o APN, reinicie a câmera.** Só salvar não bastou: a conexão só subiu depois de reiniciar.
+- Diagnóstico em *GPRS Info*, no Configurator:
+  - CREG/CGREG "Registered" significa que o chip está na rede.
+  - Se o campo **PDP** mostra "Phone and SMS status", a sessão de dados não abriu, então não há IP.
+  - A bolinha do **Tcp1** acende quando a conexão com o servidor está aberta.
+- No portal da Datatem, em *Conectividade*, dá para filtrar pelo ICCID e ver o último start, o IP e os bytes trafegados. Se a linha aparece "Conectado" mas com 0 bytes, a sessão abriu e nada trafegou.
+- Para confirmar na plataforma, use `POST /monitor/getRealTimeInfo`: com `onlineNum` 1 e `devTime` recente, a câmera está online.

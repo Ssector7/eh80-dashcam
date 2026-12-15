@@ -2,10 +2,12 @@
 
 use std::time::Duration;
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 use serde_json::Value;
 
-use super::alarms::{meaningful, parse_alarm_time, parse_lon_lat, valid_position};
+use super::alarms::{
+    device_time_to_utc, meaningful, parse_alarm_time, parse_lon_lat, valid_position,
+};
 use super::{AiEvent, AlarmRequest, BsjClient, CommandDispatch, GeneralAlarm, RealTimeDevice};
 use crate::domain::{
     Alarm, AlarmPage, AlarmQuery, AlarmSource, CameraProvider, Command, CommandId, CommandStatus,
@@ -20,7 +22,12 @@ impl CameraProvider for BsjClient {
     async fn snapshots(&self, devices: &[DeviceId]) -> Result<Vec<DeviceSnapshot>> {
         let ids: Vec<&str> = devices.iter().map(DeviceId::as_str).collect();
         let info = self.real_time_info(&ids).await?;
-        Ok(info.list.into_iter().map(snapshot_from).collect())
+        let offset = self.device_offset();
+        Ok(info
+            .list
+            .into_iter()
+            .map(|d| snapshot_from(d, offset))
+            .collect())
     }
 
     async fn send_command(&self, device: &DeviceId, command: Command) -> Result<CommandId> {
@@ -97,15 +104,20 @@ impl CameraProvider for BsjClient {
         );
         let (general, ai) = (general?, ai?);
 
+        let offset = self.device_offset();
         let mut items = Vec::new();
         let mut total = 0_i64;
         if let Some(list) = general {
             total += list.total.unwrap_or(list.items.len() as i64);
-            items.extend(list.items.into_iter().map(general_alarm_from));
+            items.extend(
+                list.items
+                    .into_iter()
+                    .map(|a| general_alarm_from(a, offset)),
+            );
         }
         if let Some(list) = ai {
             total += list.total.unwrap_or(list.items.len() as i64);
-            items.extend(list.items.into_iter().map(ai_event_from));
+            items.extend(list.items.into_iter().map(|e| ai_event_from(e, offset)));
         }
         // Mais recentes primeiro; sem hora legível vai para o fim.
         items.sort_by_key(|a| std::cmp::Reverse(a.time));
@@ -116,7 +128,7 @@ impl CameraProvider for BsjClient {
     }
 }
 
-fn snapshot_from(d: RealTimeDevice) -> DeviceSnapshot {
+fn snapshot_from(d: RealTimeDevice, offset: FixedOffset) -> DeviceSnapshot {
     let fix = match d.pos_state {
         Some(0) | None => PositionFix::None,
         Some(1) => PositionFix::Gnss,
@@ -153,7 +165,10 @@ fn snapshot_from(d: RealTimeDevice) -> DeviceSnapshot {
         speed_kmh: d.speed,
         heading_deg: d.direct,
         altitude_m: d.high,
-        device_time: d.dev_time.as_deref().and_then(parse_platform_time),
+        device_time: d
+            .dev_time
+            .as_deref()
+            .and_then(|s| parse_platform_time(s, offset)),
         signal_quality: d.gsm_sin_mode,
     }
 }
@@ -173,7 +188,7 @@ fn alarm_request<'a>(
     }
 }
 
-fn general_alarm_from(a: GeneralAlarm) -> Alarm {
+fn general_alarm_from(a: GeneralAlarm, offset: FixedOffset) -> Alarm {
     let position = a.lon_and_lat.as_deref().and_then(parse_lon_lat);
     Alarm {
         id: None,
@@ -182,8 +197,8 @@ fn general_alarm_from(a: GeneralAlarm) -> Alarm {
         source: AlarmSource::General,
         kind_id: None,
         kind: a.alarm_type.unwrap_or_else(|| "unknown".into()),
-        time: meaningful(a.start_time.as_deref()).and_then(parse_alarm_time),
-        ended_at: meaningful(a.end_time.as_deref()).and_then(parse_alarm_time),
+        time: meaningful(a.start_time.as_deref()).and_then(|s| parse_alarm_time(s, offset)),
+        ended_at: meaningful(a.end_time.as_deref()).and_then(|s| parse_alarm_time(s, offset)),
         duration: meaningful(a.time_of_duration.as_deref()).map(str::to_owned),
         coordinates: position.map(|(latitude, longitude)| Coordinates {
             latitude,
@@ -196,7 +211,7 @@ fn general_alarm_from(a: GeneralAlarm) -> Alarm {
     }
 }
 
-fn ai_event_from(e: AiEvent) -> Alarm {
+fn ai_event_from(e: AiEvent, offset: FixedOffset) -> Alarm {
     let position = number(e.lat.as_deref())
         .zip(number(e.lon.as_deref()))
         .and_then(|(lat, lon)| valid_position(lat, lon));
@@ -207,7 +222,7 @@ fn ai_event_from(e: AiEvent) -> Alarm {
         source: AlarmSource::Ai,
         kind_id: e.alarm_type.as_deref().and_then(|t| t.trim().parse().ok()),
         kind: e.alarm_name.unwrap_or_else(|| "unknown".into()),
-        time: meaningful(e.alarm_time.as_deref()).and_then(parse_alarm_time),
+        time: meaningful(e.alarm_time.as_deref()).and_then(|s| parse_alarm_time(s, offset)),
         ended_at: None,
         duration: meaningful(e.duration.as_deref()).map(str::to_owned),
         coordinates: position.map(|(latitude, longitude)| Coordinates {
@@ -225,11 +240,11 @@ fn number(s: Option<&str>) -> Option<f64> {
     meaningful(s)?.parse().ok().filter(|n: &f64| n.is_finite())
 }
 
-/// A plataforma usa `yyyy-MM-dd HH:mm:ss` em UTC.
-fn parse_platform_time(s: &str) -> Option<DateTime<Utc>> {
+/// `devTime` vem como `yyyy-MM-dd HH:mm:ss`, sem fuso, na hora da câmera.
+fn parse_platform_time(s: &str, offset: FixedOffset) -> Option<DateTime<Utc>> {
     NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
         .ok()
-        .map(|n| n.and_utc())
+        .and_then(|n| device_time_to_utc(n, offset))
 }
 
 fn command_id_from(device: &str, dispatch: CommandDispatch) -> Result<CommandId> {

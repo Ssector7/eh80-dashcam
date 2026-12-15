@@ -11,9 +11,15 @@ Este arquivo resume a API com todos os endpoints, e detalha os que importam para
 | Base da API | `https://y.gpstracktech.com/api` |
 | Base do vídeo (páginas) | `https://y.gpstracktech.com` |
 | Formato | UTF-8, JSON, `Content-Type: application/json` |
-| Datas | UTC, `yyyy-MM-dd HH:mm:ss` |
+| Datas | `yyyy-MM-dd HH:mm:ss`, sem fuso (a documentação diz UTC; ver abaixo) |
 
 Exemplo: `/vehicle/getVehicleList` fica em `https://y.gpstracktech.com/api/vehicle/getVehicleList`.
+
+### Datas e fuso da câmera
+
+A documentação diz que as datas são UTC, mas a plataforma **repassa a hora que a câmera informa, sem converter**. Confirmado em 2026-12-14 com a câmera configurada em horário de Brasília no Configurator: o `devTime` do `getRealTimeInfo` e o `startTime`/`endTime` do `recentlyList` vieram em UTC-3. Campos gerados pelo servidor da plataforma podem usar outro fuso: o `createTime` do `getAvSdkTempTk` veio em UTC+8.
+
+O cliente lê e envia as horas da câmera no fuso de `BSJ_DEVICE_UTC_OFFSET` (padrão `-03:00`). Isso vale para o `devTime` e para o intervalo das consultas de alarmes. **Todas as câmeras precisam estar nesse mesmo fuso**: uma câmera com outro fuso fica com a hora errada, sem aviso. O fuso pode ser definido no Configurator ou por `GET /command/timezoneSet`.
 
 ### Cabeçalhos obrigatórios (todas as chamadas)
 
@@ -261,7 +267,7 @@ Alarmes comuns em um intervalo, **sem os ativos**. Corpo: `ids[]`, `queryType`, 
 
 Cada item de `data` (tudo texto, `-` é "sem valor"): `deviceName`, `deviceId`, `group`, `alarmType` (nome), `startTime`, `endTime`, `speed` (km/h), `direction`, `mileage` (km), `lonAndLat` (`"lon,lat"`) e `timeOfDuration`. `total` vem no envelope.
 
-**Formato da hora.** A documentação mostra `startTime` no estilo do `Date.toString()` do Java, com o fuso abreviado: `Tue Oct 24 17:36:49 CST 2023`. `CST` é ambíguo e a documentação não diz qual fuso é. O cliente lê `UTC`/`GMT` como zero e `CST` como UTC+8 (a plataforma é chinesa); qualquer outro fuso vira "sem hora". **Não confirmado**: a conta de teste ainda não tem alarmes (issue #14).
+**Formato da hora.** A documentação mostra `startTime` no estilo do `Date.toString()` do Java, com o fuso abreviado: `Tue Oct 24 17:36:49 CST 2023`. Na API real (2026-12-14), porém, o `recentlyList` devolveu `yyyy-MM-dd HH:mm:ss`, sem fuso, na hora da câmera (ver *Datas e fuso da câmera*). O cliente aceita os dois formatos. O formato simples é lido no fuso de `BSJ_DEVICE_UTC_OFFSET`. No estilo do Java, `UTC`/`GMT` valem zero, `CST` é lido como UTC+8 (suposição; a plataforma é chinesa) e qualquer outro fuso vira "sem hora". Falta confirmar o formato do `getAlarmInfo` (issue #14).
 
 #### `POST /alarm/recentlyList`
 

@@ -20,6 +20,7 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
+use chrono::FixedOffset;
 use reqwest::header::{HeaderMap, HeaderValue};
 use reqwest::{Method, RequestBuilder, StatusCode};
 use serde::Serialize;
@@ -39,6 +40,10 @@ pub use video::*;
 pub const ENV_API_KEY: &str = "BSJ_API_KEY";
 /// Variável de ambiente opcional para trocar o endereço da API.
 pub const ENV_BASE_URL: &str = "BSJ_BASE_URL";
+/// Variável de ambiente opcional com o fuso configurado nas câmeras (`-03:00`).
+pub const ENV_DEVICE_UTC_OFFSET: &str = "BSJ_DEVICE_UTC_OFFSET";
+/// Fuso das câmeras quando `BSJ_DEVICE_UTC_OFFSET` não é informada: Brasília.
+pub const DEFAULT_DEVICE_UTC_OFFSET: &str = "-03:00";
 
 /// Envelope de toda resposta da plataforma.
 #[derive(Debug, serde::Deserialize)]
@@ -72,6 +77,9 @@ pub struct BsjClient {
     http: reqwest::Client,
     base_url: String,
     retry: RetryPolicy,
+    /// Fuso configurado nas câmeras. A plataforma repassa a hora que a câmera
+    /// informa (`devTime`, horários de alarme) sem fuso e sem converter.
+    device_offset: FixedOffset,
     /// Limitador, cache e tipos de alarme. Compartilhado entre os clones.
     alarms: Arc<alarms::AlarmGate>,
 }
@@ -82,6 +90,7 @@ impl fmt::Debug for BsjClient {
         f.debug_struct("BsjClient")
             .field("base_url", &self.base_url)
             .field("retry", &self.retry)
+            .field("device_offset", &self.device_offset)
             .finish_non_exhaustive()
     }
 }
@@ -99,11 +108,18 @@ impl BsjClient {
         )
     }
 
-    /// Lê `BSJ_API_KEY` (obrigatória) e `BSJ_BASE_URL` (opcional).
+    /// Lê `BSJ_API_KEY` (obrigatória), `BSJ_BASE_URL` e `BSJ_DEVICE_UTC_OFFSET`
+    /// (opcionais; o fuso padrão é o de Brasília).
     pub fn from_env() -> Result<Self> {
         let key = std::env::var(ENV_API_KEY).map_err(|_| Error::MissingEnv(ENV_API_KEY))?;
         let base = std::env::var(ENV_BASE_URL).unwrap_or_else(|_| Self::DEFAULT_BASE_URL.into());
-        Self::with_options(&base, &key, "en", RetryPolicy::default())
+        let offset = std::env::var(ENV_DEVICE_UTC_OFFSET)
+            .unwrap_or_else(|_| DEFAULT_DEVICE_UTC_OFFSET.into());
+        let offset = parse_utc_offset(&offset)?;
+        Ok(
+            Self::with_options(&base, &key, "en", RetryPolicy::default())?
+                .with_device_offset(offset),
+        )
     }
 
     pub fn with_options(
@@ -134,8 +150,21 @@ impl BsjClient {
             http,
             base_url: base_url.trim_end_matches('/').to_owned(),
             retry,
+            device_offset: FixedOffset::east_opt(0).expect("UTC é um fuso válido"),
             alarms: Arc::new(alarms::AlarmGate::new(AlarmLimits::default())),
         })
+    }
+
+    /// Troca o fuso das câmeras. O padrão de `new` e `with_options` é UTC, como
+    /// diz a documentação da plataforma; `from_env` usa o de Brasília.
+    pub fn with_device_offset(mut self, offset: FixedOffset) -> Self {
+        self.device_offset = offset;
+        self
+    }
+
+    /// Fuso configurado nas câmeras.
+    pub fn device_offset(&self) -> FixedOffset {
+        self.device_offset
     }
 
     /// Troca os limites de chamadas dos alertas (o padrão segue a plataforma).
@@ -232,5 +261,35 @@ fn into_result<T>(body: ApiResponse<T>) -> Result<(Option<T>, Option<i64>)> {
         504 => Err(Error::InvalidKey(msg)),
         505 => Err(Error::PlatformTimeout(msg)),
         code => Err(Error::Platform { code, msg }),
+    }
+}
+
+/// Lê um fuso no formato `±HH:MM` (por exemplo `-03:00`).
+pub fn parse_utc_offset(s: &str) -> Result<FixedOffset> {
+    s.trim().parse().map_err(|_| {
+        Error::Config(format!(
+            "{ENV_DEVICE_UTC_OFFSET} inválido: {s:?} (use o formato ±HH:MM, por exemplo -03:00)"
+        ))
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn le_fuso_das_cameras() {
+        assert_eq!(
+            parse_utc_offset("-03:00").unwrap().local_minus_utc(),
+            -3 * 3600
+        );
+        assert_eq!(parse_utc_offset("+00:00").unwrap().local_minus_utc(), 0);
+        assert_eq!(
+            parse_utc_offset(" +05:30 ").unwrap().local_minus_utc(),
+            19800
+        );
+        for s in ["", "-3", "brasilia", "-25:00"] {
+            assert!(parse_utc_offset(s).is_err(), "{s}");
+        }
     }
 }

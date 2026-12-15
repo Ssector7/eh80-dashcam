@@ -15,12 +15,16 @@ Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e
 | `BSJ_API_KEY` | sim | | Chave da API da plataforma. Nunca vai para o repositório nem para o app |
 | `AUTH_JWT_KEY` ou `AUTH_JWT_KEY_FILE` | sim (um dos dois) | | Chave que valida os tokens: chave **pública** em PEM (RS256, ES256) ou segredo (HS256, mínimo de 32 caracteres). Com `_FILE`, o caminho do arquivo |
 | `AUTH_JWT_ALG` | não | `RS256` | `RS256`, `ES256` ou `HS256` (não recomendado) |
+| `AUTH_JWT_PREVIOUS_KEY` ou `AUTH_JWT_PREVIOUS_KEY_FILE` | não | | Chave anterior, aceita só na validação durante a rotação (ver *Rotação da chave*) |
 | `AUTH_JWT_ISSUER` | não | | Se definido, o token precisa trazer este `iss` |
 | `AUTH_JWT_AUDIENCE` | não | | Se definido, o token precisa trazer este `aud` |
+| `AUTH_TOKENS_NOT_BEFORE` | não | | Corte global, em RFC 3339 (`2026-12-14T15:00:00Z`): recusa todo token emitido antes (`iat`) ou sem `iat`. Não pode estar no futuro (ver *Revogação*) |
 | `ACCESS_CACHE_TTL_SECS` | não | `60` | Quanto tempo a lista de câmeras de um usuário fica em cache. `0` desliga |
-| `AUTH_LOGIN_ENABLED` | não | `false` | `true` liga `POST /api/v1/auth/login` (ver *Login*) |
+| `AUTH_LOGIN_ENABLED` | não | `false` | `true` liga `POST /api/v1/auth/login` e `POST /api/v1/auth/refresh` (ver *Login*) |
 | `AUTH_JWT_SIGNING_KEY` ou `AUTH_JWT_SIGNING_KEY_FILE` | com login em RS256 ou ES256 | | Chave **privada** em PEM, para assinar os tokens do login. Em HS256 vale o segredo de `AUTH_JWT_KEY` |
-| `AUTH_TOKEN_TTL_SECS` | não | `3600` | Validade do token emitido, de 60 a 86400 |
+| `AUTH_TOKEN_TTL_SECS` | não | `3600` | Validade do token de acesso emitido, de 60 a 86400. Com o login ligado, prefira 900 (ver *Revogação*) |
+| `AUTH_REFRESH_TTL_SECS` | não | `604800` (7 dias) | Validade do token de renovação, de 300 a 2592000 (30 dias), nunca menor que `AUTH_TOKEN_TTL_SECS` |
+| `CORS_ALLOWED_ORIGINS` | não | | Origens da versão web, separadas por vírgula (`https://app.exemplo.com,http://localhost:5173`). Vazio desliga o CORS (ver *CORS*) |
 | `ALARM_USER_LIMIT_PER_MIN` | não | `3` | Pedidos de alertas por minuto, por usuário (ver *Alertas*). `0` desliga |
 | `BIND_ADDR` | não | `127.0.0.1:3000` | Endereço e porta do servidor |
 | `BSJ_BASE_URL` | não | `https://y.gpstracktech.com/api` | Troca o endereço da plataforma (testes) |
@@ -36,6 +40,8 @@ O app manda `Authorization: Bearer <token>`. O servidor confere a assinatura e a
 - `exp` e `sub` são obrigatórios. `sub` precisa ter de 1 a 256 caracteres, sem caracteres de controle.
 - Com `AUTH_JWT_ISSUER` ou `AUTH_JWT_AUDIENCE`, `iss` e `aud` passam a ser obrigatórios e conferidos.
 - **O padrão é RS256 (chave pública).** Assim este servidor só consegue validar tokens, nunca emiti-los. HS256 funciona, mas quem vazar o segredo daqui consegue forjar tokens.
+- Token com o claim `token_use` só passa como acesso se ele for `access`. O token de renovação (`token_use: "refresh"`) não abre as rotas, e o de acesso não renova.
+- Com `AUTH_TOKENS_NOT_BEFORE`, `iat` passa a ser obrigatório e precisa ser igual ou posterior ao corte.
 
 ## Login
 
@@ -45,15 +51,54 @@ Com `AUTH_LOGIN_ENABLED=true`, o servidor emite o token que ele mesmo valida. **
 POST /api/v1/auth/login
 { "username": "ana", "password": "..." }
 
-200 { "token": "...", "token_type": "Bearer", "expires_in_secs": 3600 }
+200 {
+  "token": "...", "token_type": "Bearer", "expires_in_secs": 3600,
+  "refresh_token": "...", "refresh_expires_in_secs": 604800
+}
 ```
 
 - O servidor confere usuário e senha na BSJ (`POST /user/getUserKey`) e pega só o `userId`, que vira o `sub` do token. A `userKey` que a BSJ devolve **nunca é lida**: não é guardada, registrada nem repassada. A senha também não é guardada nem registrada.
 - Credenciais erradas (inclusive usuário que não existe) dão `401` com `invalid_credentials`, sempre a mesma resposta. Falha da BSJ dá `502`/`503`, nunca "senha errada".
 - Cada usuário (nome sem diferenciar maiúsculas) tem 5 tentativas por minuto, certas ou erradas. A sexta dá `429` com `Retry-After`. Isso também deixa um atacante travar o login de outro usuário por um minuto; é o preço de limitar tentativas sem saber o IP.
-- O token vale `AUTH_TOKEN_TTL_SECS`, não há renovação (o app faz login de novo) nem revogação antes de expirar.
-- Em RS256 e ES256 o servidor precisa da chave **privada**, o que tira a garantia de "só consegue validar". Na partida ele assina um token de teste e confere com `AUTH_JWT_KEY`; se as chaves não combinarem, não sobe.
-- **A senha trafega até aqui:** só ligue o login atrás de HTTPS (#8).
+- O token de acesso vale `AUTH_TOKEN_TTL_SECS`. Para continuar sem pedir a senha de novo, o app usa o token de renovação (ver *Renovação*).
+- Em RS256 e ES256 o servidor precisa da chave **privada**, o que tira a garantia de "só consegue validar". Na partida ele assina um token de acesso e um de renovação de teste e confere com `AUTH_JWT_KEY`; se as chaves não combinarem, não sobe.
+- **A senha trafega até aqui:** só ligue o login atrás de HTTPS (ver *Produção*).
+
+### Renovação
+
+```json
+POST /api/v1/auth/refresh
+{ "refresh_token": "..." }
+
+200 { "token": "...", "token_type": "Bearer", "expires_in_secs": 3600 }
+```
+
+- Só existe com o login ligado (senão, 404). Não usa `Authorization`: o token de renovação vai no corpo.
+- A cada renovação o servidor confere na BSJ, sem cache, se o usuário ainda está na conta (`getChildVehicle`). Usuário excluído ou fora da conta (401 da BSJ, ou resposta sem dados) recebe `401` e precisa logar de novo. Falha da BSJ dá `502`/`503`, nunca "usuário inativo".
+- Devolve só um novo token de acesso. O token de renovação **não muda**: vale `AUTH_REFRESH_TTL_SECS` a partir do login, e depois disso o app faz login de novo.
+- Token inválido, expirado, anterior ao corte ou de acesso no lugar do de renovação: `401` com `unauthorized`.
+- Cada usuário pode renovar 10 vezes por minuto. Acima disso, `429` com `Retry-After`.
+- O app deve guardar o token de renovação no armazenamento seguro do sistema (Keychain, Keystore). Na versão web, evite `localStorage`: qualquer script injetado na página o leria.
+
+## Revogação
+
+O servidor não tem banco (fase 1), então não guarda lista de tokens revogados. Em vez disso:
+
+- **Um usuário** (excluído ou tirado da conta na BSJ): perde o acesso quando o token de acesso expira, porque a renovação é recusada. Com `AUTH_TOKEN_TTL_SECS=900`, em até 15 minutos. As câmeras que ele via já somem em até `ACCESS_CACHE_TTL_SECS`, porque a lista vem da BSJ.
+- **Todos de uma vez** (vazamento, incidente): defina `AUTH_TOKENS_NOT_BEFORE` com a hora atual e reinicie. Todo token de acesso e de renovação emitido antes é recusado, e todos fazem login de novo. Depois que os tokens antigos expirarem a variável pode sair.
+- **Troca de senha não é detectada:** a BSJ não informa quando a senha muda, então quem já tem um token de renovação continua renovando até ele expirar (ou até o corte global). Ao trocar a senha por suspeita de vazamento, use também o corte global.
+- **Não confirmado** na plataforma real: se um usuário *desativado* (e não excluído) também deixa de aparecer em `getChildVehicle` (#26).
+
+## Rotação da chave
+
+Para trocar a chave de assinatura sem derrubar quem está logado:
+
+1. Gere o novo par de chaves (ou o novo segredo HS256).
+2. Configure `AUTH_JWT_KEY` com a nova chave pública, `AUTH_JWT_SIGNING_KEY` com a nova privada e `AUTH_JWT_PREVIOUS_KEY` com a chave pública **antiga**. Reinicie.
+3. Os tokens novos saem com a chave nova; os antigos continuam valendo até expirar.
+4. Depois de `AUTH_REFRESH_TTL_SECS` (o prazo do token mais longo), remova `AUTH_JWT_PREVIOUS_KEY` e reinicie.
+
+Se a chave antiga **vazou**, não use `AUTH_JWT_PREVIOUS_KEY`: troque a chave e todos fazem login de novo. Em HS256 vale o mesmo com o segredo anterior. Quando os tokens vêm da aplicação original, a rotação segue o mesmo caminho, com a chave pública dela.
 - **Risco não verificado:** não sabemos se `getUserKey` troca a chave de API do usuário a cada chamada. Se trocar, logar com a conta principal invalidaria a `BSJ_API_KEY`. Use só subusuários e teste antes com um descartável (#19).
 
 ## Permissões: quais câmeras o usuário vê
@@ -73,6 +118,7 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 |---|---|---|
 | GET | `/health` | Saúde do servidor (sem token) |
 | POST | `/api/v1/auth/login` | Troca usuário e senha por um token (só com `AUTH_LOGIN_ENABLED=true`, sem token) |
+| POST | `/api/v1/auth/refresh` | Troca o token de renovação por um novo token de acesso (só com o login ligado, sem `Authorization`) |
 | GET | `/api/v1/devices` | Estado das câmeras do usuário |
 | GET | `/api/v1/devices/{id}` | Estado de uma câmera |
 | POST | `/api/v1/devices/{id}/commands` | Envia comando. Devolve 202 e `{ "command_id" }` |
@@ -149,12 +195,77 @@ Valor inválido responde 400. A resposta ordena do mais recente para o mais anti
 - **IDs de câmera** só aceitam letras e números, porque a plataforma recebe listas separadas por vírgula. Um ID com vírgula consultaria outras câmeras. IDs de comando só aceitam letras, números e hífen.
 - **Erros da plataforma** viram mensagens genéricas para o cliente. Os detalhes ficam só no log, e nenhuma chave é registrada.
 - **Token de vídeo.** É do tipo "da conta" na plataforma. O servidor só o entrega para quem tem acesso à câmera pedida.
+- **Cabeçalhos em toda resposta:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer` e `Cache-Control: no-store` (dados por usuário não ficam em cache de proxy nem de navegador). O `Strict-Transport-Security` fica no proxy, que é quem fala HTTPS.
+- **Limite de corpo:** 16 KiB por requisição. Acima disso, `413` com `{ "error": { "code": "payload_too_large" } }`.
+
+## CORS
+
+A versão web roda em outro domínio, então o navegador só deixa ela chamar a API se o servidor permitir. Com `CORS_ALLOWED_ORIGINS` vazio (o padrão) nenhum cabeçalho de CORS é enviado: o app mobile funciona normalmente, e navegadores barram pedidos de outros sites.
+
+- Liste as origens exatas, com esquema e porta: `https://app.exemplo.com`. Sem caminho, sem barra no fim, em minúsculas. `*` não é aceito, e origem inválida impede a partida.
+- Métodos `GET` e `POST`; cabeçalhos `Authorization` e `Content-Type`; `Retry-After` exposto para o app ler. O preflight fica em cache por 10 minutos.
+- Sem credenciais de navegador (`Access-Control-Allow-Credentials` não é enviado): o token vai no cabeçalho, não em cookie.
+- O CORS não é controle de acesso: ele só protege usuários de navegador. Quem chama a API fora do navegador continua precisando do token.
+
+## Produção: HTTPS e proxy reverso
+
+O servidor fala **HTTP puro**. Fora da rede local ele precisa ficar atrás de um proxy reverso com HTTPS, porque o token (e, com o login, a senha) trafega em cada pedido. Se `BIND_ADDR` não for de loopback, o servidor avisa no log.
+
+- Deixe `BIND_ADDR=127.0.0.1:3000` (o padrão) e exponha só a porta 443 do proxy. Feche a 3000 no firewall se o proxy estiver em outra máquina.
+- O proxy cuida do certificado, do redirecionamento de HTTP para HTTPS e do HSTS.
+- O servidor não lê `X-Forwarded-For` nem `X-Forwarded-Proto`: os limites são por usuário, não por IP.
+- Bloqueie a porta 80 do servidor ou redirecione para HTTPS; o app nunca deve usar `http://` fora da rede local.
+
+Com o [Caddy](https://caddyserver.com/), que obtém e renova o certificado sozinho:
+
+```caddyfile
+api.exemplo.com {
+	encode gzip
+	header Strict-Transport-Security "max-age=31536000; includeSubDomains"
+	request_body {
+		max_size 16KB
+	}
+	reverse_proxy 127.0.0.1:3000
+}
+```
+
+Com o nginx (certificado do Let's Encrypt via `certbot`):
+
+```nginx
+server {
+    listen 80;
+    server_name api.exemplo.com;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    http2 on;
+    server_name api.exemplo.com;
+
+    ssl_certificate     /etc/letsencrypt/live/api.exemplo.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/api.exemplo.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    add_header Strict-Transport-Security "max-age=31536000; includeSubDomains" always;
+    client_max_body_size 16k;
+
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_read_timeout 60s;
+    }
+}
+```
+
+As chaves (`BSJ_API_KEY`, chaves do JWT) ficam em variáveis de ambiente do serviço ou em arquivos lidos com `_FILE`, com permissão só para o usuário do serviço.
 
 ## Limitações conhecidas
 
 - **Resultado de comando.** A rota exige acesso à câmera, mas a plataforma identifica o comando só pelo UUID, então o servidor não consegue conferir que ele é mesmo daquela câmera. Quem tem acesso a uma câmera e adivinhasse o UUID de um comando de outra poderia ler o resultado. O UUID não é adivinhável na prática, e o resultado é só "sucesso ou falha".
-- Sem limite de tentativas, sem CORS e sem HTTPS próprio. Em produção, use um proxy reverso com HTTPS (#8).
-- Tokens não podem ser revogados antes de expirar. Use `exp` curto.
+- Sem HTTPS próprio: em produção, use um proxy reverso (ver *Produção*).
+- Sem revogação de um token específico: um usuário excluído perde o acesso quando o token de acesso expira, e a troca de senha não é detectada (ver *Revogação*). Use `AUTH_TOKEN_TTL_SECS` curto.
+- Tokens emitidos pela aplicação original não têm renovação aqui; só o corte global e a validade deles valem.
 - **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
 - O campo `fix` aparece como `"unknown"` para `posState = 5` (#10).
 - **Alertas:** validados contra a plataforma real só no caso vazio (a câmera está offline, sem chip): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.

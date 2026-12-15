@@ -42,6 +42,7 @@ Responsabilidades do backend:
 Limitações conhecidas da plataforma:
 
 - Vídeo ao vivo e playback só por iframe (navegador) e pelos SDKs de Android e iOS. Não há stream bruto.
+- Os SDKs de Android e iOS ainda não suportam a EH80 (confirmado pela BSJ em 2026-12-14).
 - Gravações por FTP vão sempre para o FTP da plataforma.
 - Para pedir vídeo com a câmera dormindo (AOV), é preciso acordá-la antes.
 
@@ -108,14 +109,14 @@ Cuidados:
 ## App mobile
 
 - Mapa com a posição, comandos e alarmes falam só com o backend.
-- Vídeo: SDK de Android e iOS da plataforma, ou WebView, com o token temporário do backend.
-- Framework (Flutter, React Native ou nativo) a decidir depois de estudar o SDK de vídeo.
+- Vídeo: iframe da plataforma em WebView, com o token temporário do backend. O SDK de Android e iOS não suporta a EH80. Na fase 2, o stream do servidor JT1078 próprio.
+- Framework (Flutter, React Native ou nativo) a decidir. O SDK de vídeo deixou de pesar na escolha.
 
 ## Ordem de trabalho
 
 1. Cliente da plataforma em Rust (`BsjPlatform`) e os tipos do domínio.
 2. Backend `axum` com leitura de posição, comandos e vídeo. Na fase 1 é sem banco: usuários e câmeras vêm da BSJ (ver `docs/server.md`).
 3. App mobile mínimo: mapa e posição.
-4. Estudo do SDK de vídeo mobile e integração.
+4. Vídeo no app pelo iframe em WebView (o SDK mobile não suporta a EH80).
 5. Alarmes e notificações push.
 6. Fase 2: servidor JT808 e JT1078.

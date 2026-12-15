@@ -242,6 +242,7 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
 ### Vídeo
 
 - **Ao vivo e playback:** é feito no **navegador**, por iframe da página `https://y.gpstracktech.com/#/videoapi/demo` ou pelo SDK de áudio e vídeo. Há SDK separado para Android e iOS. A documentação de vídeo fica em `/#/videoapi/demo/doc` e não exige chave.
+- **SDK mobile não suporta a EH80:** a BSJ confirmou em 2026-12-14 que a EH80 ainda não é suportada pelo SDK de Android e iOS ("currently not supported, we have to add it to the SDK"), sem previsão. Para o app sobram o iframe em WebView e o servidor JT1078 próprio (issue #4).
 - **Token temporário:** `GET /video/getAvSdkTempTk` devolve `tempTk` (válido por 5 minutos), para usar no SDK no lugar da chave real.
 - **Dispositivo dormindo (AOV):** antes de pedir vídeo ao vivo, acorde-o com `GET /command/wakenDevice?terminalNo=<ID>`. Ao acordar ele envia a posição na hora. Vários IDs separados por vírgula.
 - **Gravações no cartão:** `POST /video/devRecordQuery` com `startTime`, `endTime`, `queryType`, `queryParam`, `channelNo`. Devolve `listFile[]` com `deviceId`, `channel`, `begintime`, `endtime` (formato `yyyyMMddHHmmss`) e `datatype` (0 áudio e vídeo, 1 áudio, 2 vídeo).

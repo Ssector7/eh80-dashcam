@@ -268,7 +268,9 @@ Alarmes comuns em um intervalo, **sem os ativos**. Corpo: `ids[]`, `queryType`, 
 
 Cada item de `data` (tudo texto, `-` é "sem valor"): `deviceName`, `deviceId`, `group`, `alarmType` (nome), `startTime`, `endTime`, `speed` (km/h), `direction`, `mileage` (km), `lonAndLat` (`"lon,lat"`) e `timeOfDuration`. `total` vem no envelope.
 
-**Formato da hora.** A documentação mostra `startTime` no estilo do `Date.toString()` do Java, com o fuso abreviado: `Tue Oct 24 17:36:49 CST 2023`. Na API real (2026-12-14), porém, o `recentlyList` devolveu `yyyy-MM-dd HH:mm:ss`, sem fuso, na hora da câmera (ver *Datas e fuso da câmera*). O cliente aceita os dois formatos. O formato simples é lido no fuso de `BSJ_DEVICE_UTC_OFFSET`. No estilo do Java, `UTC`/`GMT` valem zero, `CST` é lido como UTC+8 (suposição; a plataforma é chinesa) e qualquer outro fuso vira "sem hora". Falta confirmar o formato do `getAlarmInfo` (issue #14).
+**Formato da hora.** A documentação mostra `startTime` no estilo do `Date.toString()` do Java, com o fuso abreviado: `Tue Oct 24 17:36:49 CST 2023`. Na API real, porém, o `getAlarmInfo` e o `recentlyList` devolvem `yyyy-MM-dd HH:mm:ss`, sem fuso, na hora da câmera (ver *Datas e fuso da câmera*). O intervalo `startTime`/`endTime` da consulta também é filtrado na hora da câmera. Confirmado em 2026-12-14 com um alarme real `Power Supply Lost`: o `getAlarmInfo` devolveu `21:21:26` a `21:26:00`, igual ao `devTime` dos pontos com esse alarme no `getTrackList`, e a janela `21:20` a `21:23` o encontrou, enquanto a mesma janela em UTC (`00:20`) e em UTC+8 (`08:20`) não (issue #14).
+
+O cliente lê o formato simples no fuso de `BSJ_DEVICE_UTC_OFFSET`. O estilo do Java nunca apareceu na API real, mas continua aceito por precaução: `UTC`/`GMT` valem zero, `CST` é lido como UTC+8 e qualquer outro fuso vira "sem hora".
 
 #### `POST /alarm/recentlyList`
 

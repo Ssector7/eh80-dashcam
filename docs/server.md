@@ -131,7 +131,7 @@ Valor inválido responde 400. A resposta ordena do mais recente para o mais anti
 - `total` soma as origens consultadas. `time` é `null` quando a plataforma não dá uma hora legível, e `coordinates` é `null` sem posição (0,0 conta como sem posição). `image_url` e `video_url` são os caminhos que a plataforma informa, sem alteração (não confirmados com dados reais). `kind` vem em inglês.
 - A BSJ **não informa nível de gravidade** nesses endpoints, então não há campo `level`.
 - Alarmes ainda ativos (sem fim) não vêm de `getAlarmInfo`: use `active=true`. Eventos de IA não têm "ativos", então `active` não os traz.
-- A hora dos alarmes comuns depende de um fuso abreviado e ambíguo (#14).
+- A hora dos alarmes comuns é a hora da câmera, lida no fuso de `BSJ_DEVICE_UTC_OFFSET` (ver `docs/platform-api.md`). Câmeras em outro fuso ficam com a hora errada.
 
 ### Limite de chamadas à BSJ
 

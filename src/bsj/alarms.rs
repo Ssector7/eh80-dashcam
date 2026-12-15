@@ -72,7 +72,8 @@ pub struct GeneralAlarm {
     pub device_id: Option<String>,
     pub device_name: Option<String>,
     pub alarm_type: Option<String>,
-    /// Texto no estilo de `Date.toString()` do Java (`Tue Oct 24 17:36:49 CST 2023`).
+    /// `yyyy-MM-dd HH:mm:ss` na hora da câmera. A documentação mostra o estilo
+    /// do `Date.toString()` do Java (`Tue Oct 24 17:36:49 CST 2023`), também aceito.
     pub start_time: Option<String>,
     pub end_time: Option<String>,
     #[serde(default, deserialize_with = "opt_string_or_number")]
@@ -343,10 +344,11 @@ pub(super) fn meaningful(s: Option<&str>) -> Option<&str> {
 /// Aceita `yyyy-MM-dd HH:mm:ss`, no fuso da câmera (`device_offset`), e o estilo do Java
 /// (`Tue Oct 24 17:36:49 CST 2023`).
 ///
-/// No estilo do Java o fuso vem abreviado e é ambíguo. `UTC`, `GMT` e `Z`
-/// valem zero. `CST` é lido como o horário da China (UTC+8), já que a
-/// plataforma é chinesa (suposição; ver docs/platform-api.md). Qualquer outro
-/// fuso devolve `None`, para não mostrar hora errada.
+/// A API real devolve o formato simples, na hora da câmera (confirmado com um
+/// alarme real; ver docs/platform-api.md). O estilo do Java só aparece na
+/// documentação e fica aceito por precaução: o fuso vem abreviado e é ambíguo.
+/// `UTC`, `GMT` e `Z` valem zero, `CST` é lido como o horário da China (UTC+8)
+/// e qualquer outro fuso devolve `None`, para não mostrar hora errada.
 pub(super) fn parse_alarm_time(s: &str, device_offset: FixedOffset) -> Option<DateTime<Utc>> {
     let s = s.trim();
     if let Ok(n) = NaiveDateTime::parse_from_str(s, TIME_FORMAT) {

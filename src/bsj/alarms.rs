@@ -16,7 +16,7 @@ use std::future::Future;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use chrono::{DateTime, NaiveDateTime, Utc};
+use chrono::{DateTime, FixedOffset, NaiveDateTime, Utc};
 use serde::Deserialize;
 
 use super::BsjClient;
@@ -131,13 +131,13 @@ pub struct AlarmRequest<'a> {
 }
 
 impl AlarmRequest<'_> {
-    fn body(&self) -> serde_json::Value {
+    fn body(&self, device_offset: FixedOffset) -> serde_json::Value {
         serde_json::json!({
             "ids": self.alarm_ids,
             "queryType": 1,
             "queryParams": self.device_ids,
-            "startTime": self.from.format(TIME_FORMAT).to_string(),
-            "endTime": self.to.format(TIME_FORMAT).to_string(),
+            "startTime": self.from.with_timezone(&device_offset).format(TIME_FORMAT).to_string(),
+            "endTime": self.to.with_timezone(&device_offset).format(TIME_FORMAT).to_string(),
             "pageNumber": self.page,
             "pageSize": self.page_size,
         })
@@ -272,7 +272,9 @@ impl BsjClient {
     /// Limitado a `max_calls` por janela, com cache curto.
     pub async fn alarm_info(&self, req: &AlarmRequest<'_>) -> Result<AlarmList<GeneralAlarm>> {
         self.limited("getAlarmInfo", req, || async {
-            let (items, total) = self.post_list("/alarm/getAlarmInfo", &req.body()).await?;
+            let (items, total) = self
+                .post_list("/alarm/getAlarmInfo", &req.body(self.device_offset()))
+                .await?;
             Ok(AlarmList { items, total })
         })
         .await
@@ -299,7 +301,7 @@ impl BsjClient {
     pub async fn ai_events(&self, req: &AlarmRequest<'_>) -> Result<AlarmList<AiEvent>> {
         self.limited("recentlyAdasList", req, || async {
             let (items, total) = self
-                .post_list("/alarm/recentlyAdasList", &req.body())
+                .post_list("/alarm/recentlyAdasList", &req.body(self.device_offset()))
                 .await?;
             Ok(AlarmList { items, total })
         })
@@ -338,17 +340,17 @@ pub(super) fn meaningful(s: Option<&str>) -> Option<&str> {
     s.map(str::trim).filter(|s| !s.is_empty() && *s != "-")
 }
 
-/// Aceita `yyyy-MM-dd HH:mm:ss` (UTC) e o estilo do Java
+/// Aceita `yyyy-MM-dd HH:mm:ss`, no fuso da câmera (`device_offset`), e o estilo do Java
 /// (`Tue Oct 24 17:36:49 CST 2023`).
 ///
 /// No estilo do Java o fuso vem abreviado e é ambíguo. `UTC`, `GMT` e `Z`
 /// valem zero. `CST` é lido como o horário da China (UTC+8), já que a
 /// plataforma é chinesa (suposição; ver docs/platform-api.md). Qualquer outro
 /// fuso devolve `None`, para não mostrar hora errada.
-pub(super) fn parse_alarm_time(s: &str) -> Option<DateTime<Utc>> {
+pub(super) fn parse_alarm_time(s: &str, device_offset: FixedOffset) -> Option<DateTime<Utc>> {
     let s = s.trim();
     if let Ok(n) = NaiveDateTime::parse_from_str(s, TIME_FORMAT) {
-        return Some(n.and_utc());
+        return device_time_to_utc(n, device_offset);
     }
     let parts: Vec<&str> = s.split_whitespace().collect();
     let [_weekday, month, day, time, zone, year] = parts.as_slice() else {
@@ -363,6 +365,18 @@ pub(super) fn parse_alarm_time(s: &str) -> Option<DateTime<Utc>> {
         NaiveDateTime::parse_from_str(&format!("{month} {day} {time} {year}"), "%b %d %H:%M:%S %Y")
             .ok()?;
     Some(naive.and_utc() - chrono::Duration::seconds(offset_secs))
+}
+
+/// Hora sem fuso, no fuso da câmera, para UTC. Também usada em `devTime`.
+pub(super) fn device_time_to_utc(
+    naive: NaiveDateTime,
+    device_offset: FixedOffset,
+) -> Option<DateTime<Utc>> {
+    // Fuso fixo: a hora local é sempre única.
+    naive
+        .and_local_timezone(device_offset)
+        .single()
+        .map(|t| t.with_timezone(&Utc))
 }
 
 /// `"lon,lat"` para `(latitude, longitude)`. Zero e zero é "sem posição".
@@ -381,22 +395,62 @@ pub(super) fn valid_position(lat: f64, lon: f64) -> Option<(f64, f64)> {
 mod tests {
     use super::*;
 
+    fn utc() -> FixedOffset {
+        FixedOffset::east_opt(0).unwrap()
+    }
+
+    fn brasilia() -> FixedOffset {
+        FixedOffset::west_opt(3 * 3600).unwrap()
+    }
+
     #[test]
     fn le_data_do_java_e_data_simples() {
-        let simples = parse_alarm_time("2023-10-25 11:02:02").unwrap();
+        let simples = parse_alarm_time("2023-10-25 11:02:02", utc()).unwrap();
         assert_eq!(simples.to_rfc3339(), "2023-10-25T11:02:02+00:00");
 
-        let java = parse_alarm_time("Tue Oct 24 17:36:49 CST 2023").unwrap();
+        let java = parse_alarm_time("Tue Oct 24 17:36:49 CST 2023", utc()).unwrap();
         assert_eq!(java.to_rfc3339(), "2023-10-24T09:36:49+00:00");
 
-        let utc = parse_alarm_time("Tue Oct 24 17:36:49 UTC 2023").unwrap();
+        let utc = parse_alarm_time("Tue Oct 24 17:36:49 UTC 2023", utc()).unwrap();
         assert_eq!(utc.to_rfc3339(), "2023-10-24T17:36:49+00:00");
+    }
+
+    #[test]
+    fn data_simples_usa_o_fuso_da_camera() {
+        // Alarme real com a câmera em Brasília: 21:21 local é 00:21 UTC do dia seguinte.
+        let t = parse_alarm_time("2026-12-14 21:21:26", brasilia()).unwrap();
+        assert_eq!(t.to_rfc3339(), "2026-12-15T00:21:26+00:00");
+
+        // Data com fuso explícito ignora o fuso da câmera.
+        let java = parse_alarm_time("Tue Oct 24 17:36:49 UTC 2023", brasilia()).unwrap();
+        assert_eq!(java.to_rfc3339(), "2023-10-24T17:36:49+00:00");
+    }
+
+    #[test]
+    fn consulta_envia_o_intervalo_no_fuso_da_camera() {
+        let from = DateTime::parse_from_rfc3339("2026-12-15T00:00:00Z")
+            .unwrap()
+            .to_utc();
+        let to = DateTime::parse_from_rfc3339("2026-12-15T03:00:00Z")
+            .unwrap()
+            .to_utc();
+        let req = AlarmRequest {
+            device_ids: &["1"],
+            alarm_ids: &[1],
+            from,
+            to,
+            page: 1,
+            page_size: 50,
+        };
+        let body = req.body(brasilia());
+        assert_eq!(body["startTime"], "2026-12-14 21:00:00");
+        assert_eq!(body["endTime"], "2026-12-15 00:00:00");
     }
 
     #[test]
     fn data_ilegivel_ou_de_fuso_desconhecido_vira_none() {
         for s in ["-", "", "ontem", "Tue Oct 24 17:36:49 PST 2023"] {
-            assert!(parse_alarm_time(s).is_none(), "{s}");
+            assert!(parse_alarm_time(s, utc()).is_none(), "{s}");
         }
     }
 

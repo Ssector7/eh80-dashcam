@@ -47,6 +47,31 @@ async fn snapshot_traduz_a_resposta_para_o_dominio() {
 }
 
 #[tokio::test]
+async fn hora_da_camera_usa_o_fuso_configurado() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/monitor/getRealTimeInfo"))
+        .respond_with(ok(json!({
+            "list": [{ "terminalNo": "1", "plate": "x", "vehicleState": 5,
+                       "posState": 0, "devTime": "2026-12-14 21:19:50" }]
+        })))
+        .mount(&server)
+        .await;
+
+    let brasilia = chrono::FixedOffset::west_opt(3 * 3600).unwrap();
+    let snaps = client(&server)
+        .with_device_offset(brasilia)
+        .snapshots(&[DeviceId::new("1")])
+        .await
+        .unwrap();
+
+    // Câmera em Brasília: 21:19:50 local é 00:19:50 UTC do dia seguinte.
+    assert_eq!(
+        snaps[0].device_time.unwrap().to_rfc3339(),
+        "2026-12-15T00:19:50+00:00"
+    );
+}
+
+#[tokio::test]
 async fn sem_posicao_nao_devolve_coordenadas() {
     let server = MockServer::start().await;
     Mock::given(path("/api/monitor/getRealTimeInfo"))

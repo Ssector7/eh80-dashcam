@@ -24,6 +24,7 @@ Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e
 | `ALARM_USER_LIMIT_PER_MIN` | não | `3` | Pedidos de alertas por minuto, por usuário (ver *Alertas*). `0` desliga |
 | `BIND_ADDR` | não | `127.0.0.1:3000` | Endereço e porta do servidor |
 | `BSJ_BASE_URL` | não | `https://y.gpstracktech.com/api` | Troca o endereço da plataforma (testes) |
+| `BSJ_DEVICE_UTC_OFFSET` | não | `-03:00` | Fuso configurado nas câmeras, no formato `±HH:MM`. A plataforma repassa a hora que a câmera informa, sem converter: todas as câmeras precisam estar neste fuso (ver `docs/platform-api.md`, *Datas*) |
 
 Para subir: `cargo run` (ou `cargo run -- serve`).
 

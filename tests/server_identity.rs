@@ -21,6 +21,8 @@ fn hs256(issuer: Option<&str>, audience: Option<&str>) -> TokenVerifier {
         key: SECRET.into(),
         issuer: issuer.map(Into::into),
         audience: audience.map(Into::into),
+        previous_key: None,
+        not_before: None,
     })
     .unwrap()
 }
@@ -31,6 +33,8 @@ fn es256() -> TokenVerifier {
         key: ES_PUBLIC_A.into(),
         issuer: None,
         audience: None,
+        previous_key: None,
+        not_before: None,
     })
     .unwrap()
 }
@@ -138,6 +142,95 @@ fn chave_pem_invalida_e_erro_de_configuracao() {
         key: "isto não é um PEM".into(),
         issuer: None,
         audience: None,
+        previous_key: None,
+        not_before: None,
     };
     assert!(TokenVerifier::new(&config).is_err());
+}
+
+// ---- Rotação de chave e corte global ----
+
+const ES_PUBLIC_B: &str = include_str!("fixtures/test-only-es256-b-public.pem");
+
+/// Chave atual B e, durante a rotação, a anterior A.
+fn es256_em_rotacao() -> TokenVerifier {
+    TokenVerifier::new(&AuthConfig {
+        algorithm: Algorithm::ES256,
+        key: ES_PUBLIC_B.into(),
+        issuer: None,
+        audience: None,
+        previous_key: Some(ES_PUBLIC_A.into()),
+        not_before: None,
+    })
+    .unwrap()
+}
+
+#[test]
+fn na_rotacao_aceita_a_chave_atual_e_a_anterior() {
+    let v = es256_em_rotacao();
+    let nova = sign_es(ES_PRIVATE_B, json!({ "sub": "u-1", "exp": now() + 60 }));
+    let antiga = sign_es(ES_PRIVATE_A, json!({ "sub": "u-2", "exp": now() + 60 }));
+    assert_eq!(v.verify(&nova).as_deref(), Some("u-1"));
+    assert_eq!(v.verify(&antiga).as_deref(), Some("u-2"));
+}
+
+#[test]
+fn sem_a_chave_anterior_os_tokens_antigos_caem() {
+    let v = TokenVerifier::new(&AuthConfig {
+        algorithm: Algorithm::ES256,
+        key: ES_PUBLIC_B.into(),
+        issuer: None,
+        audience: None,
+        previous_key: None,
+        not_before: None,
+    })
+    .unwrap();
+    let antiga = sign_es(ES_PRIVATE_A, json!({ "sub": "u-2", "exp": now() + 60 }));
+    assert_eq!(v.verify(&antiga), None);
+}
+
+#[test]
+fn chave_anterior_invalida_e_erro_de_configuracao() {
+    let config = AuthConfig {
+        algorithm: Algorithm::ES256,
+        key: ES_PUBLIC_B.into(),
+        issuer: None,
+        audience: None,
+        previous_key: Some("isto não é um PEM".into()),
+        not_before: None,
+    };
+    assert!(TokenVerifier::new(&config).is_err());
+}
+
+#[test]
+fn corte_global_recusa_tokens_anteriores_e_sem_iat() {
+    let corte = now() - 100;
+    let v = TokenVerifier::new(&AuthConfig {
+        algorithm: Algorithm::HS256,
+        key: SECRET.into(),
+        issuer: None,
+        audience: None,
+        previous_key: None,
+        not_before: Some(corte),
+    })
+    .unwrap();
+    let depois = sign_hs(json!({ "sub": "rafa", "iat": corte, "exp": now() + 60 }));
+    let antes = sign_hs(json!({ "sub": "rafa", "iat": corte - 1, "exp": now() + 60 }));
+    let sem_iat = sign_hs(json!({ "sub": "rafa", "exp": now() + 60 }));
+    assert_eq!(v.verify(&depois).as_deref(), Some("rafa"));
+    assert_eq!(v.verify(&antes), None);
+    assert_eq!(v.verify(&sem_iat), None);
+}
+
+#[test]
+fn token_de_uso_desconhecido_e_recusado() {
+    let v = hs256(None, None);
+    let acesso = sign_hs(json!({ "sub": "rafa", "exp": now() + 60, "token_use": "access" }));
+    let outro = sign_hs(json!({ "sub": "rafa", "exp": now() + 60, "token_use": "id" }));
+    let renovacao = sign_hs(json!({ "sub": "rafa", "exp": now() + 60, "token_use": "refresh" }));
+    assert_eq!(v.verify(&acesso).as_deref(), Some("rafa"));
+    assert_eq!(v.verify(&outro), None);
+    assert_eq!(v.verify_refresh(&outro), None);
+    assert_eq!(v.verify(&renovacao), None);
+    assert_eq!(v.verify_refresh(&renovacao).as_deref(), Some("rafa"));
 }

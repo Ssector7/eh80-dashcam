@@ -25,6 +25,7 @@ pub fn router<P: CameraProvider + 'static>() -> Router<AppState<P>> {
         .route("/api/v1/devices/{id}/alarms", get(device_alarms::<P>))
         .route("/api/v1/alarms", get(all_alarms::<P>))
         .route("/api/v1/auth/login", post(login::<P>))
+        .route("/api/v1/auth/refresh", post(refresh::<P>))
         .route(
             "/api/v1/devices/{id}/commands/{command_id}",
             get(command_status::<P>),
@@ -386,7 +387,20 @@ struct LoginResponse {
     token: String,
     token_type: &'static str,
     expires_in_secs: u64,
+    /// Só no login: a renovação devolve apenas o novo token de acesso.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_token: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    refresh_expires_in_secs: Option<u64>,
 }
+
+#[derive(Deserialize)]
+struct RefreshRequest {
+    refresh_token: String,
+}
+
+/// Tamanho máximo aceito para um token no corpo.
+const MAX_TOKEN_LEN: usize = 4096;
 
 /// Troca usuário e senha da plataforma por um token de curta duração. Com o
 /// login desligado (o padrão) a rota não existe: responde 404.
@@ -426,6 +440,7 @@ async fn login<P: CameraProvider + 'static>(
         return Err(ApiError::invalid_credentials());
     };
     let token = login.issuer.issue(&user_id)?;
+    let refresh_token = login.issuer.issue_refresh(&user_id)?;
     Ok((
         // O token não pode ficar em cache de proxy nem de navegador.
         [(header::CACHE_CONTROL, "no-store")],
@@ -433,6 +448,50 @@ async fn login<P: CameraProvider + 'static>(
             token,
             token_type: "Bearer",
             expires_in_secs: login.issuer.ttl().as_secs(),
+            refresh_token: Some(refresh_token),
+            refresh_expires_in_secs: Some(login.issuer.refresh_ttl().as_secs()),
+        }),
+    ))
+}
+
+/// Troca o token de renovação por um novo token de acesso, depois de conferir
+/// na fonte que o usuário ainda existe. O token de renovação não muda: ao
+/// expirar, o app faz login de novo. Com o login desligado responde 404.
+async fn refresh<P: CameraProvider + 'static>(
+    State(state): State<AppState<P>>,
+    body: axum::body::Bytes,
+) -> Result<impl axum::response::IntoResponse, ApiError> {
+    let Some(login) = state.login.as_ref() else {
+        return Err(ApiError::not_found());
+    };
+    let req: RefreshRequest = serde_json::from_slice(&body)
+        .map_err(|_| ApiError::bad_request("corpo inválido: esperava { \"refresh_token\" }"))?;
+    if req.refresh_token.is_empty() || req.refresh_token.len() > MAX_TOKEN_LEN {
+        return Err(ApiError::unauthorized());
+    }
+    let user_id = state
+        .verifier
+        .verify_refresh(&req.refresh_token)
+        .ok_or_else(ApiError::unauthorized)?;
+
+    login
+        .refresh_attempts
+        .check(&user_id)
+        .map_err(ApiError::quota_exceeded)?;
+
+    if !login.authenticator.is_active(&user_id).await? {
+        tracing::warn!("renovação recusada: usuário não está mais ativo na fonte");
+        return Err(ApiError::unauthorized());
+    }
+    let token = login.issuer.issue(&user_id)?;
+    Ok((
+        [(header::CACHE_CONTROL, "no-store")],
+        Json(LoginResponse {
+            token,
+            token_type: "Bearer",
+            expires_in_secs: login.issuer.ttl().as_secs(),
+            refresh_token: None,
+            refresh_expires_in_secs: None,
         }),
     ))
 }

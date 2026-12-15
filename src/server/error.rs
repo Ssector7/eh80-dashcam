@@ -55,6 +55,15 @@ impl ApiError {
         e
     }
 
+    /// Corpo da requisição acima do limite.
+    pub fn payload_too_large() -> Self {
+        Self::new(
+            StatusCode::PAYLOAD_TOO_LARGE,
+            "payload_too_large",
+            "corpo da requisição grande demais",
+        )
+    }
+
     /// Usuário ou senha errados. A mesma resposta para usuário inexistente.
     pub fn invalid_credentials() -> Self {
         Self::new(

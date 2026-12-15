@@ -72,4 +72,22 @@ impl Authenticator for BsjAuthenticator {
             }
         })
     }
+
+    /// Confere com `getChildVehicle`, a mesma chamada das permissões, mas sem
+    /// cache. Usuário fora da árvore da conta (401) ou sem dados conta como
+    /// inativo. **Não confirmado** na plataforma real que um usuário desativado
+    /// (e não excluído) responda assim (#26).
+    fn is_active<'a>(&'a self, user_id: &'a str) -> BoxFuture<'a, Result<bool>> {
+        Box::pin(async move {
+            // O ID na BSJ é numérico. Outra coisa não é um usuário dela.
+            let Ok(id) = user_id.parse::<i64>() else {
+                return Ok(false);
+            };
+            match self.client.child_vehicles(id).await {
+                Ok(_) => Ok(true),
+                Err(Error::Unauthorized(_) | Error::EmptyData) => Ok(false),
+                Err(e) => Err(e),
+            }
+        })
+    }
 }

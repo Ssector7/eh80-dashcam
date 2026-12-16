@@ -267,6 +267,5 @@ As chaves (`BSJ_API_KEY`, chaves do JWT) ficam em variáveis de ambiente do serv
 - Sem revogação de um token específico: um usuário excluído perde o acesso quando o token de acesso expira, e a troca de senha não é detectada (ver *Revogação*). Use `AUTH_TOKEN_TTL_SECS` curto.
 - Tokens emitidos pela aplicação original não têm renovação aqui; só o corte global e a validade deles valem.
 - **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
-- O campo `fix` aparece como `"unknown"` para `posState = 5` (#10).
 - **Alertas:** validados contra a plataforma real só no caso vazio (a câmera está offline, sem chip): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.
 - O cache, o contador de alertas e a cota por usuário ficam na memória do processo: reiniciar o servidor zera os três.

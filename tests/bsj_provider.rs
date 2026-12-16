@@ -111,6 +111,25 @@ async fn codigos_desconhecidos_nao_quebram() {
 }
 
 #[tokio::test]
+async fn pos_state_5_e_desconhecido_mas_mantem_coordenadas() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/monitor/getRealTimeInfo"))
+        .respond_with(ok(json!({
+            "list": [{ "terminalNo": "1", "vehicleState": 0, "posState": 5,
+                       "lon": -46.63, "lat": -23.55 }]
+        })))
+        .mount(&server)
+        .await;
+
+    let s = &client(&server)
+        .snapshots(&[DeviceId::new("1")])
+        .await
+        .unwrap()[0];
+    assert_eq!(s.fix, PositionFix::Unknown(5));
+    assert!(s.coordinates.is_some());
+}
+
+#[tokio::test]
 async fn comando_acordar_devolve_id_e_consulta_resultado() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

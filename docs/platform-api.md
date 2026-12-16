@@ -225,7 +225,7 @@ Resposta (`data`): `requestTime`, `onlineNum`, `offlineNum`, `bkdCount` e `list[
 |---|---|
 | `vehicleState` | 0 offline, 1 em movimento, 2 parado, 3 nunca ficou online, 4 expirado, 5 ocioso |
 | `lon`, `lat`, `speed`, `direct`, `high`, `mileage` | Posição, velocidade (km/h), direção, altitude, quilometragem |
-| `posState` | 0 sem posição, 1 GPS, 2 Wi-Fi, 3 várias torres, 4 uma torre. **Na prática apareceu o valor 5, não documentado** (issue #10) |
+| `posState` | 0 sem posição, 1 GPS, 2 Wi-Fi, 3 várias torres, 4 uma torre, 5 desconhecido. O 5 não está no PDF; o fornecedor confirmou o significado (issue #10) |
 | `devTime` | Hora do dispositivo |
 | `power`, `accState` | Bateria e estado do ACC (0 ligado, 1 desligado) |
 | `gsmSin`, `gsmSinMode`, `netModel` | Sinal, qualidade (0 a 3) e rede (1 2G, 2 3G, 3 4G) |
@@ -323,6 +323,5 @@ Em 2026-12-12, com uma chave real e só consultas de leitura:
 
 - Endereço e porta TCP exatos do servidor de dispositivos da plataforma (o domínio é `y.gpstracktech.com`, com "gps"). Confirmar na página de ajuda do Configurator.
 - `vehicleType` correto para a EH80 (o modelo em si já foi confirmado, ver abaixo).
-- Significado de `posState = 5` (issue #10).
 - Formato do stream de vídeo ao vivo e se há API de stream direta (a documentação só descreve iframe e SDK).
 - Custo e validade da plataforma (`vehicleRecharge`, `expireDate`).

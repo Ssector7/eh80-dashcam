@@ -135,6 +135,7 @@ fn snapshot_from(d: RealTimeDevice, offset: FixedOffset) -> DeviceSnapshot {
         Some(2) => PositionFix::Wifi,
         Some(3) => PositionFix::MultiCell,
         Some(4) => PositionFix::SingleCell,
+        // 5 = desconhecido, segundo o fornecedor; códigos novos também caem aqui.
         Some(n) => PositionFix::Unknown(n),
     };
     let status = match d.vehicle_state {

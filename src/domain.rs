@@ -44,6 +44,8 @@ pub enum PositionFix {
     Wifi,
     MultiCell,
     SingleCell,
+    /// Origem desconhecida. A plataforma usa `posState = 5` para isso
+    /// (confirmado pelo fornecedor); códigos fora da tabela também caem aqui.
     Unknown(i64),
 }
 

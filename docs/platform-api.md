@@ -167,8 +167,8 @@ Todos devolvem `successList` (com `terminalNo` e `commandNo`) e `failList`. O re
 | GET | `/command/workModeCodeSet` | Modo de trabalho |
 | GET | `/command/instantShot` | Tirar foto agora |
 | POST | `/command/timingPhotoSet` | Fotos temporizadas |
-| GET | `/command/locationIntervalSet` | Intervalo de envio de posição |
-| GET | `/command/backParamSet` | Intervalo de upload |
+| GET | `/command/locationIntervalSet` | Intervalo de envio de posição (só protocolo *wear*, não a EH80) |
+| GET | `/command/backParamSet` | Intervalo de envio de posição com ignição ligada e desligada |
 | GET | `/command/timezoneSet` | Fuso horário |
 | GET | `/command/textDownload` | Texto ao dispositivo |
 | POST | `/command/customVoiceDownLoad` | Voz personalizada |
@@ -248,6 +248,8 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
   - Ao vivo: `https://y.gpstracktech.com/#/videoapi/real?param=<RealParam>&config=<StreamConfig>&videoFormat=98&isSleep=0&t=<ms>`. Playback: `/#/videoapi/rec` com `begintime`/`endtime` vindos do `devRecordQuery`. `param` e `config` vão como JSON (`JSON.stringify`); os tipos estão em `/#/videoapi/demo/doc`.
   - `config`: `{"url":"wss://y.gpstracktech.com/videows/","apiToken":"<tempTk>","apiName":"<nome livre>","lang":"en"}`. `param` ao vivo: `{"device":"<ID>","channel":1,"codetype":1}` (`codetype` 0 principal, 1 secundário).
   - Stream secundário 1280x720 a 25 fps; principal 1920x1080. H264. O player começa mudo, por isso o autoplay passa.
+  - **Consumo medido (2026-12-16):** stream secundário, cena noturna e parada, de 34 a 45 KB/s, cerca de 2 a 2,7 MB por minuto (#22). Ao vivo funciona com o carro estacionado e a ignição desligada.
+  - O texto sobreposto ao vídeo (placa e canal) vem da configuração da câmera, não do cadastro da plataforma: a nossa mostrava `EBW1G45` com a placa cadastrada `EBW1G75`.
   - **Sem áudio:** nenhum dos dois streams trouxe áudio, embora a câmera tenha microfone (issue a parte).
   - **Validade do token:** o token só vale para abrir a conexão. Um stream aberto continua depois dos 5 minutos, mas uma conexão nova com token vencido falha com "Not logged in". Pedir o token de novo antes do vencimento devolve o **mesmo** token, com o mesmo `createTime`, sem renovar o prazo. Peça o token logo antes de abrir o player.
   - O vídeo estica para preencher o iframe: o container precisa ter proporção 16:9.
@@ -255,11 +257,13 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
 - **Dispositivo dormindo (AOV):** antes de pedir vídeo ao vivo, acorde-o com `GET /command/wakenDevice?terminalNo=<ID>`. Ao acordar ele envia a posição na hora. Vários IDs separados por vírgula.
 - **Gravações no cartão:** `POST /video/devRecordQuery` com `startTime`, `endTime`, `queryType`, `queryParam`, `channelNo`. Devolve `listFile[]` com `deviceId`, `channel`, `begintime`, `endtime` (formato `yyyyMMddHHmmss`) e `datatype` (0 áudio e vídeo, 1 áudio, 2 vídeo).
 - **Calendário:** `GET /video/monthlyCalendar?terminalNo=<ID>&yearMonth=yy-MM` devolve os dias com gravação, ex.: `"4,20,21"`.
+- **Gravação parada:** a EH80 grava no cartão sem parar, mesmo com a ignição desligada (arquivos contínuos no `devRecordQuery`). Em 2026-12-16 o `monthlyCalendar` respondeu `505 response timeout`.
 - **Baixar gravação por FTP:** `POST /video/devFtpUpload` (`startTime`, `endTime`, `queryType`, `queryParam`, `channel`, `datatype`, `codetype` 1 stream principal ou 2 secundário) devolve um `uuid`. Acompanhe em `GET /cmd/getUploadResult?uuid=` (`status`: 0 sucesso com `url`, 1 falha, 2 em andamento, 3 sem arquivo). Os arquivos aparecem depois em `/multi/list`. **O servidor FTP é o da plataforma e não pode ser trocado.**
 
 ### Fotos e multimídia
 
 - `GET /command/instantShot?terminalNo=<ID>&text=<canal>,<resolução>`: tira uma foto agora (canal 0 a 16, resolução 1 a 8). Parâmetro opcional `time`.
+  - **Com a EH80 (2026-12-16, carro parado):** `text=1,2` falhou na hora (`NoResponse`); `text=1,1` respondeu `SUCCESS`, mas **a foto não apareceu** em `/multi/list` nem em *Reports > Multimedia*. O comando JT808 0x8801 tem um *save flag* (1 guarda no cartão, 0 envia na hora) que nem a API nem a plataforma deixam escolher; suspeita: a foto fica no cartão (#30).
 - `POST /multi/list`: lista fotos (`type` 0) e vídeos (`type` 1) enviados. Campos: `startTime`, `endTime`, `queryType`, `queryParams[]`, `pageNumber`, `pageSize`. Cada item tem `multiType` indicando a origem (comando da plataforma, temporizada, alarme etc.).
 
 ### Alarmes
@@ -301,7 +305,9 @@ Em 2026-12-12, só leitura, com a câmera offline e sem chip:
 
 - `GET /command/wakenDevice`: acordar.
 - `GET /command/workModeCodeSet?terminalNo=<ID>&workType=<n>`: modo de trabalho. Disponível só para alguns dispositivos 808. Valores: 1 espera, 2 economia inteligente, 3 economia, 4 bateria ultralonga, 5 economia no ponto residente, 6 localizar já, 7 temporizado, 8 relógio, 9 acordar temporizado, 10 despertador, 11 equilibrado, 12 tempo real. Parâmetros extras: `timeInterval` (modo 7 em segundos, modo 9 em minutos), `clockTime` (modo 8, `hh:mm:ss`), `smartModeParam`. Não confirmado se a EH80 aceita todos.
-- `GET /command/locationIntervalSet`, `/command/backParamSet`, `/command/timezoneSet`: intervalos e fuso.
+- `GET /command/backParamSet?terminalNo=<ID>&text=<ligado>,<desligado>`: intervalo, em segundos, do envio periódico da posição (0x0200) com a ignição ligada e desligada. `0` desliga o envio periódico naquele estado. A EH80 envia a cada 30 s nos dois estados. Testado em 2026-12-16: a plataforma aceita o comando, mas a EH80 não responde (`getResult` fica em `WAIT` e termina em `FAIL`/`NoResponse`), embora o `wakenDevice` responda `SUCCESS` no mesmo momento e o intervalo continue em 30 s (#29).
+- `GET /command/locationIntervalSet?terminalNo=<ID>&timeInterval=<s>`: **só para o protocolo *wear*** (relógios e rastreadores pessoais, como HW-S8). Não serve para a EH80.
+- `GET /command/timezoneSet`: fuso horário.
 - `GET /command/propertiesQuery`: pergunta os atributos ao terminal (versão de hardware e firmware, ID, módulo GNSS, entre outros), que chegam em `/command/getResult`.
 - `POST /command/dmsParamSet`, `/command/adasParamSet`: parâmetros de alertas de condução. A EH80 declara detecção de humanos e veículos em AOV; **não confirmei** se ela usa esses comandos.
 

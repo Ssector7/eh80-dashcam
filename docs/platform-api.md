@@ -340,7 +340,6 @@ Em 2026-12-12, com uma chave real e só consultas de leitura:
 
 ## Dúvidas em aberto
 
-- Endereço e porta TCP exatos do servidor de dispositivos da plataforma (o domínio é `y.gpstracktech.com`, com "gps"). Confirmar na página de ajuda do Configurator.
 - `vehicleType` correto para a EH80 (o modelo em si já foi confirmado, ver abaixo).
 - Formato do stream de vídeo ao vivo e se há API de stream direta (a documentação só descreve iframe e SDK).
 - Custo e validade da plataforma (`vehicleRecharge`, `expireDate`).

@@ -68,6 +68,35 @@ impl BsjClient {
         .await
     }
 
+    /// Envia um comando de texto ao dispositivo (`GET /command/textDownload`).
+    pub async fn text_command(&self, device_ids: &[&str], text: &str) -> Result<CommandDispatch> {
+        self.get(
+            "/command/textDownload",
+            &[
+                ("terminalNo", device_ids.join(",")),
+                ("text", text.to_owned()),
+            ],
+        )
+        .await
+    }
+
+    /// Intervalo de envio de posição pelo comando de texto
+    /// `*reint#1,<ligado>,<desligado>*`, indicado pelo suporte da BSJ.
+    /// O `1` é o link TCP1, onde fica a plataforma.
+    pub async fn report_interval(
+        &self,
+        device_ids: &[&str],
+        acc_on_secs: u32,
+        acc_off_secs: u32,
+    ) -> Result<CommandDispatch> {
+        // O suporte da BSJ avisou que o comando precisa vir entre asteriscos.
+        self.text_command(
+            device_ids,
+            &format!("*reint#1,{acc_on_secs},{acc_off_secs}*"),
+        )
+        .await
+    }
+
     /// Resultado de um comando enviado antes.
     pub async fn command_result(&self, command_no: &str) -> Result<CommandResult> {
         self.get(

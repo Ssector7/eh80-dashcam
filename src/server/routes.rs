@@ -101,6 +101,15 @@ enum CommandRequest {
         channel: Option<u8>,
         resolution: Option<u8>,
     },
+    ReportInterval {
+        acc_on_secs: u32,
+        acc_off_secs: u32,
+    },
+}
+
+/// Intervalo aceito pela câmera: `0` desliga, senão de 3 a 10.800 s.
+fn valid_interval(secs: u32) -> bool {
+    secs == 0 || (3..=10_800).contains(&secs)
 }
 
 impl CommandRequest {
@@ -122,6 +131,20 @@ impl CommandRequest {
                 Ok(Command::Snapshot {
                     channel,
                     resolution,
+                })
+            }
+            CommandRequest::ReportInterval {
+                acc_on_secs,
+                acc_off_secs,
+            } => {
+                if !valid_interval(acc_on_secs) || !valid_interval(acc_off_secs) {
+                    return Err(ApiError::bad_request(
+                        "acc_on_secs e acc_off_secs devem ser 0 ou de 3 a 10800",
+                    ));
+                }
+                Ok(Command::ReportInterval {
+                    acc_on_secs,
+                    acc_off_secs,
                 })
             }
         }

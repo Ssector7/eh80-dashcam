@@ -188,6 +188,33 @@ async fn comando_recusado_aparece_como_erro() {
 }
 
 #[tokio::test]
+async fn intervalo_vai_como_comando_de_texto_reint() {
+    let server = MockServer::start().await;
+    Mock::given(path("/api/command/textDownload"))
+        .and(query_param("terminalNo", "9"))
+        .and(query_param("text", "*reint#1,30,3600*"))
+        .respond_with(ok(json!({
+            "successList": [{ "terminalNo": "9", "commandNo": "r-1" }],
+            "failList": []
+        })))
+        .expect(1)
+        .mount(&server)
+        .await;
+
+    let id = client(&server)
+        .send_command(
+            &DeviceId::new("9"),
+            Command::ReportInterval {
+                acc_on_secs: 30,
+                acc_off_secs: 3600,
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(id.0, "r-1");
+}
+
+#[tokio::test]
 async fn resultado_com_falha_traz_o_motivo() {
     let server = MockServer::start().await;
     Mock::given(path("/api/command/getResult"))

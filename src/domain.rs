@@ -80,6 +80,9 @@ pub enum Command {
     Wake,
     /// Tira uma foto agora. Canal de 0 a 16 e resolução de 1 a 8.
     Snapshot { channel: u8, resolution: u8 },
+    /// Intervalo de envio de posição, em segundos, com a ignição ligada e
+    /// desligada. `0` desliga o envio naquele estado; senão de 3 a 10.800.
+    ReportInterval { acc_on_secs: u32, acc_off_secs: u32 },
 }
 
 /// Identificador de um comando já enviado.

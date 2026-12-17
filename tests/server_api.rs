@@ -579,6 +579,40 @@ async fn foto_usa_padroes_e_valida_limites() {
 }
 
 #[tokio::test]
+async fn intervalo_de_posicao_valida_limites() {
+    let app = app().await;
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+    let post =
+        |body: Value| json_request("POST", "/api/v1/devices/111/commands", Some(&token), body);
+
+    for (on, off) in [(30, 3600), (0, 0), (3, 10_800)] {
+        let body = json!({ "command": "report_interval", "acc_on_secs": on, "acc_off_secs": off });
+        let (status, ..) = app.call(post(body)).await;
+        assert_eq!(status, StatusCode::ACCEPTED);
+    }
+    assert_eq!(
+        app.state.provider.commands.lock().unwrap()[0].1,
+        Command::ReportInterval {
+            acc_on_secs: 30,
+            acc_off_secs: 3600
+        }
+    );
+
+    for body in [
+        json!({ "command": "report_interval", "acc_on_secs": 2, "acc_off_secs": 60 }),
+        json!({ "command": "report_interval", "acc_on_secs": 30, "acc_off_secs": 10_801 }),
+        json!({ "command": "report_interval", "acc_on_secs": 30 }),
+        json!({ "command": "report_interval", "acc_on_secs": -1, "acc_off_secs": 60 }),
+    ] {
+        let (status, ..) = app.call(post(body.clone())).await;
+        assert!(status.is_client_error(), "{body}");
+    }
+    // só os três válidos chegaram à plataforma
+    assert_eq!(app.state.provider.commands.lock().unwrap().len(), 3);
+}
+
+#[tokio::test]
 async fn comando_desconhecido_e_recusado() {
     let app = app().await;
     app.user("rafa", &["111"]).await;

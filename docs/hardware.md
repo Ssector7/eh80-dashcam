@@ -73,3 +73,24 @@ Lido em 2026-12-17 com a câmera instalada, pelo AirConfig (conexão sem cabo, i
   - **Captação de áudio ligada** (*Audio Collection Settings*), mesmo assim os streams chegam sem áudio (#25). Volume do intercomunicador: 5.
   - **Recording delay: 300 s.** É o tempo que a câmera continua gravando normalmente depois de desligar a ignição, antes de entrar no AOV: os "5 minutos" de que o suporte falou. O Configurator avisa que aumentar esse tempo pode descarregar a bateria.
 - **Reinícios:** *Reboot Times* 338 em 2026-12-17 (300 em 2026-12-12). O contador sobe com a câmera em uso (#3).
+
+## Configuração de referência (lida em 2026-12-17)
+
+Respostas de `*getinfo#param*` e `*getinfo#video*` pelo console do Configurator (`docs/text-commands.md`), com a câmera instalada e funcionando. Serve de base para as próximas instalações.
+
+| Parâmetro | Valor | Observação |
+|---|---|---|
+| `GMT` | `-3:0` | Fuso de Brasília |
+| `APN` | `inlog.claro.com.br` | Com usuário e senha (ver *Chip e APN*) |
+| `Tcp1` | `y.gpstracktech.com,7788` | `Tcp2` e `Tcp3` vazios |
+| `reint` | `1,30,3600` | 30 s rodando, 1 h parado. Confirma o `*reint#1,30,3600*` mandado pela plataforma. Os links 2 e 3 estão em `30,300`, mas não são usados |
+| `overSpeed` | `120,10` | Alarme acima de 120 km/h por 10 s |
+| `lowV` | `10.0` | Alarme de tensão abaixo de 10 V |
+| `harshA`, `harshB`, `sharpT` | `0,3.0`, `0,4.0`, `0,5,15,20,6,80` | O primeiro campo `0` parece indicar alarme desligado (a lista oficial não documenta esse campo) |
+| `plate` | `EBW1G75` | |
+| `shakeWake` | `off,300` | Acordar por vibração desligado |
+| `ProNum` | vazio | Nenhum número autorizado para comandos por SMS |
+| `videoP` | `CH1,512,2048` | SD aceita 256, 512 ou 1024 kbps; HD aceita 1024, 2048 ou 4096 |
+| `vEncode` | `H264` | |
+| `audioIn` / `audioOut` | `1` / `5` | Áudio ligado (#25) |
+| `sdt` | `300` | 5 min gravando depois de desligar a ignição, antes do AOV |

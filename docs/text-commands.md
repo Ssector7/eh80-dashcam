@@ -26,7 +26,7 @@ O `getinfo` aceita a palavra em minúsculas ou como `getInfo`.
 | `*getinfo#fDisk*` | Progresso da formatação do cartão |
 | `*getinfo#<palavra>*` | Um parâmetro só, como `TCP1`, `APN` ou `GMT` |
 
-As consultas podem servir para conferir se um comando foi aplicado (por exemplo, `*getinfo#param*` depois de um `reint`), já que o `getResult` não confirma. Ainda não testado.
+As respostas das consultas aparecem no Configurator, mas **não voltam pela plataforma**: em 2026-12-17, com a câmera acordada pelo vídeo ao vivo, `*getinfo#param*` por `textDownload` ficou em `WAIT` no `getResult`, sem `resultResponse`, por mais de 1 minuto. O relatório *Command issuance* da plataforma também não guarda a resposta: todos os comandos de texto aparecem como "No response from the terminal", com a linha *Text* vazia, inclusive os que a câmera aplicou (`plate`, `reint`). As horas desse relatório estão no fuso da China (UTC+8). Para conferir um comando mandado pela plataforma, continue usando o efeito (trilha, vídeo) (#33).
 
 ## Configuração
 

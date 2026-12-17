@@ -1,5 +1,5 @@
 //! Rotas HTTP de leitura e acesso às câmeras. Tudo em `/api/v1` exige
-//! `Authorization: Bearer <token>` emitido pela aplicação original.
+//! `Authorization: Bearer <token>`, obtido em `POST /api/v1/auth/login`.
 
 use axum::extract::{Path, Query, State};
 use axum::http::{StatusCode, header};

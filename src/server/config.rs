@@ -57,7 +57,8 @@ pub struct AuthConfig {
     pub not_before: Option<i64>,
 }
 
-/// Configuração do login (`POST /api/v1/auth/login`). Só existe com `AUTH_LOGIN_ENABLED=true`.
+/// Configuração do login (`POST /api/v1/auth/login`). Existe a menos que
+/// `AUTH_LOGIN_ENABLED=false`.
 #[derive(Clone)]
 pub struct LoginConfig {
     /// Chave **privada** em PEM (RS256, ES256). Em HS256 vale o segredo de `AUTH_JWT_KEY`.
@@ -167,17 +168,23 @@ pub fn parse_cors_origins(raw: &str) -> Result<Vec<String>> {
     Ok(origins)
 }
 
+/// Lê o valor de `AUTH_LOGIN_ENABLED`. Sem a variável o login fica **ligado**:
+/// é o jeito normal de o app obter um token, com as credenciais da plataforma.
+pub fn parse_login_enabled(raw: Option<&str>) -> Result<bool> {
+    match raw.map(str::trim) {
+        None | Some("true") | Some("1") => Ok(true),
+        Some("false") | Some("0") => Ok(false),
+        Some(other) => Err(Error::Config(format!(
+            "{ENV_AUTH_LOGIN_ENABLED} deve ser true ou false (recebido {other:?})"
+        ))),
+    }
+}
+
 impl LoginConfig {
-    /// `None` se o login não foi ligado.
+    /// `None` se o login foi desligado com `AUTH_LOGIN_ENABLED=false`.
     pub fn from_env() -> Result<Option<Self>> {
-        match optional(ENV_AUTH_LOGIN_ENABLED).as_deref() {
-            None | Some("false") | Some("0") => return Ok(None),
-            Some("true") | Some("1") => {}
-            Some(other) => {
-                return Err(Error::Config(format!(
-                    "{ENV_AUTH_LOGIN_ENABLED} deve ser true ou false (recebido {other:?})"
-                )));
-            }
+        if !parse_login_enabled(optional(ENV_AUTH_LOGIN_ENABLED).as_deref())? {
+            return Ok(None);
         }
         let signing_key = key_from_env(ENV_AUTH_JWT_SIGNING_KEY, ENV_AUTH_JWT_SIGNING_KEY_FILE)?;
         let ttl_secs = secs_from_env(

@@ -1,5 +1,8 @@
 //! Login: troca usuário e senha da plataforma por um token de curta duração.
 //!
+//! É o jeito normal de o app se autenticar: o usuário entra com as mesmas
+//! credenciais da plataforma do fornecedor, que não emite tokens para terceiros.
+//!
 //! O servidor confere as credenciais na fonte (na fase 1, a BSJ), **não guarda
 //! a senha nem a chave de API do usuário** e emite um JWT com o ID do usuário
 //! no `sub`, que é o que [`super::identity::TokenVerifier`] valida.
@@ -66,7 +69,11 @@ impl TokenIssuer {
         };
         let pem = || {
             signing_key.ok_or_else(|| {
-                Error::Config("o login precisa de AUTH_JWT_SIGNING_KEY (chave privada)".into())
+                Error::Config(
+                    "o login precisa de AUTH_JWT_SIGNING_KEY (chave privada); \
+                     para só validar tokens, use AUTH_LOGIN_ENABLED=false"
+                        .into(),
+                )
             })
         };
         let key = match config.algorithm {

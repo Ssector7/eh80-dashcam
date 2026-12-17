@@ -20,8 +20,8 @@ Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e
 | `AUTH_JWT_AUDIENCE` | não | | Se definido, o token precisa trazer este `aud` |
 | `AUTH_TOKENS_NOT_BEFORE` | não | | Corte global, em RFC 3339 (`2026-12-14T15:00:00Z`): recusa todo token emitido antes (`iat`) ou sem `iat`. Não pode estar no futuro (ver *Revogação*) |
 | `ACCESS_CACHE_TTL_SECS` | não | `60` | Quanto tempo a lista de câmeras de um usuário fica em cache. `0` desliga |
-| `AUTH_LOGIN_ENABLED` | não | `false` | `true` liga `POST /api/v1/auth/login` e `POST /api/v1/auth/refresh` (ver *Login*) |
-| `AUTH_JWT_SIGNING_KEY` ou `AUTH_JWT_SIGNING_KEY_FILE` | com login em RS256 ou ES256 | | Chave **privada** em PEM, para assinar os tokens do login. Em HS256 vale o segredo de `AUTH_JWT_KEY` |
+| `AUTH_LOGIN_ENABLED` | não | `true` | Liga `POST /api/v1/auth/login` e `POST /api/v1/auth/refresh` (ver *Login*). `false` deixa o servidor só validando tokens de outro emissor (ver *Tokens de outro emissor*) |
+| `AUTH_JWT_SIGNING_KEY` ou `AUTH_JWT_SIGNING_KEY_FILE` | com o login ligado, em RS256 ou ES256 | | Chave **privada** em PEM, para assinar os tokens do login. Em HS256 vale o segredo de `AUTH_JWT_KEY` |
 | `AUTH_TOKEN_TTL_SECS` | não | `3600` | Validade do token de acesso emitido, de 60 a 86400. Com o login ligado, prefira 900 (ver *Revogação*) |
 | `AUTH_REFRESH_TTL_SECS` | não | `604800` (7 dias) | Validade do token de renovação, de 300 a 2592000 (30 dias), nunca menor que `AUTH_TOKEN_TTL_SECS` |
 | `CORS_ALLOWED_ORIGINS` | não | | Origens da versão web, separadas por vírgula (`https://app.exemplo.com,http://localhost:5173`). Vazio desliga o CORS (ver *CORS*) |
@@ -36,18 +36,20 @@ Para subir: `cargo run` (ou `cargo run -- serve`).
 
 ## Identidade: o token
 
-O app manda `Authorization: Bearer <token>`. O servidor confere a assinatura e a validade (`exp`) e usa o campo `sub` como **ID do usuário na BSJ** (número).
+O app obtém o token no login deste servidor (ver *Login*) e o manda em `Authorization: Bearer <token>`. O servidor confere a assinatura e a validade (`exp`) e usa o campo `sub` como **ID do usuário na BSJ** (número).
 
 - Só o algoritmo configurado é aceito, para impedir trocar RS256 por HS256 usando a chave pública como segredo.
 - `exp` e `sub` são obrigatórios. `sub` precisa ter de 1 a 256 caracteres, sem caracteres de controle.
 - Com `AUTH_JWT_ISSUER` ou `AUTH_JWT_AUDIENCE`, `iss` e `aud` passam a ser obrigatórios e conferidos.
-- **O padrão é RS256 (chave pública).** Assim este servidor só consegue validar tokens, nunca emiti-los. HS256 funciona, mas quem vazar o segredo daqui consegue forjar tokens.
+- **O padrão é RS256.** A validação usa só a chave pública; a privada (`AUTH_JWT_SIGNING_KEY`) serve para o login assinar. HS256 funciona, mas usa o mesmo segredo para assinar e validar.
 - Token com o claim `token_use` só passa como acesso se ele for `access`. O token de renovação (`token_use: "refresh"`) não abre as rotas, e o de acesso não renova.
 - Com `AUTH_TOKENS_NOT_BEFORE`, `iat` passa a ser obrigatório e precisa ser igual ou posterior ao corte.
 
 ## Login
 
-Com `AUTH_LOGIN_ENABLED=true`, o servidor emite o token que ele mesmo valida. **Vem desligado**: sem a variável a rota responde 404 e o servidor continua só validando tokens (como a aplicação original pode emitir).
+É assim que o app se autentica: o usuário entra com o **mesmo usuário e senha da plataforma do fornecedor** (BSJ), e o servidor emite o token que ele mesmo valida. A plataforma do fornecedor não emite tokens para terceiros, então não há outro emissor a integrar (#11).
+
+**Vem ligado.** Com `AUTH_LOGIN_ENABLED=false` as rotas de login e renovação respondem 404 e o servidor só valida tokens (ver *Tokens de outro emissor*).
 
 ```json
 POST /api/v1/auth/login
@@ -100,7 +102,19 @@ Para trocar a chave de assinatura sem derrubar quem está logado:
 3. Os tokens novos saem com a chave nova; os antigos continuam valendo até expirar.
 4. Depois de `AUTH_REFRESH_TTL_SECS` (o prazo do token mais longo), remova `AUTH_JWT_PREVIOUS_KEY` e reinicie.
 
-Se a chave antiga **vazou**, não use `AUTH_JWT_PREVIOUS_KEY`: troque a chave e todos fazem login de novo. Em HS256 vale o mesmo com o segredo anterior. Quando os tokens vêm da aplicação original, a rotação segue o mesmo caminho, com a chave pública dela.
+Se a chave antiga **vazou**, não use `AUTH_JWT_PREVIOUS_KEY`: troque a chave e todos fazem login de novo. Em HS256 vale o mesmo com o segredo anterior. Com tokens de outro emissor, a rotação segue o mesmo caminho, com a chave pública dele.
+
+## Tokens de outro emissor (opcional)
+
+A validação não depende do login: qualquer sistema que assine tokens com a chave configurada em `AUTH_JWT_KEY` (seguindo as regras de *Identidade*) abre as rotas. Hoje não há esse sistema; fica como opção para quando a fase 2 tiver usuários próprios ou surgir um emissor de verdade.
+
+- Com `AUTH_LOGIN_ENABLED=false`, o servidor só valida e não precisa de `AUTH_JWT_SIGNING_KEY`.
+- O `sub` precisa ser o ID numérico do usuário na BSJ, e o token não pode ter `token_use` diferente de `access`.
+- Esses tokens não têm renovação aqui: valem até o `exp` deles, e só o corte global os derruba antes.
+- Não há suporte a JWKS: a chave é fixa, por variável ou arquivo.
+
+## Login: notas da plataforma
+
 - `getUserKey` não troca a chave de API a cada chamada (testado em 2026-12-17 com um subusuário, #19): o login não invalida a `BSJ_API_KEY`. A conta principal não foi testada; prefira subusuários.
 
 ## Permissões: quais câmeras o usuário vê
@@ -119,7 +133,7 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 | Método | Caminho | Função |
 |---|---|---|
 | GET | `/health` | Saúde do servidor (sem token) |
-| POST | `/api/v1/auth/login` | Troca usuário e senha por um token (só com `AUTH_LOGIN_ENABLED=true`, sem token) |
+| POST | `/api/v1/auth/login` | Troca usuário e senha por um token (sem token; 404 com `AUTH_LOGIN_ENABLED=false`) |
 | POST | `/api/v1/auth/refresh` | Troca o token de renovação por um novo token de acesso (só com o login ligado, sem `Authorization`) |
 | GET | `/api/v1/devices` | Estado das câmeras do usuário |
 | GET | `/api/v1/devices/{id}` | Estado de uma câmera |
@@ -283,7 +297,8 @@ As chaves (`BSJ_API_KEY`, chaves do JWT) ficam em variáveis de ambiente do serv
 - **Resultado de comando.** A rota exige acesso à câmera, mas a plataforma identifica o comando só pelo UUID, então o servidor não consegue conferir que ele é mesmo daquela câmera. Quem tem acesso a uma câmera e adivinhasse o UUID de um comando de outra poderia ler o resultado. O UUID não é adivinhável na prática, e o resultado é só "sucesso ou falha".
 - Sem HTTPS próprio: em produção, use um proxy reverso (ver *Produção*).
 - Sem revogação de um token específico: um usuário excluído perde o acesso quando o token de acesso expira, e a troca de senha não é detectada (ver *Revogação*). Use `AUTH_TOKEN_TTL_SECS` curto.
-- Tokens emitidos pela aplicação original não têm renovação aqui; só o corte global e a validade deles valem.
+- Tokens de outro emissor não têm renovação aqui; só o corte global e a validade deles valem.
+- A plataforma do fornecedor não emite tokens para terceiros: o app depende do login deste servidor, com as credenciais da BSJ (#11).
 - **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
 - **Alertas:** validados contra a plataforma real só no caso vazio (a câmera está offline, sem chip): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.
 - O cache, o contador de alertas e a cota por usuário ficam na memória do processo: reiniciar o servidor zera os três.

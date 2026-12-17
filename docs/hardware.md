@@ -90,7 +90,7 @@ Respostas de `*getinfo#param*` e `*getinfo#video*` pelo console do Configurator 
 | `plate` | `EBW1G75` | |
 | `shakeWake` | `off,300` | Acordar por vibração desligado |
 | `ProNum` | vazio | Nenhum número autorizado para comandos por SMS |
-| `videoP` | `CH1,512,2048` | SD aceita 256, 512 ou 1024 kbps; HD aceita 1024, 2048 ou 4096 |
+| `videoP` | `CH1,512,2048` | SD aceita 256, 512 ou 1024 kbps; HD aceita 1024, 2048 ou 4096. Teste de 2026-12-17: com o SD em 256 o ao vivo continuou em ~36 KB/s (~290 kbps), igual ao de 512 numa cena parada, então baixar não economizou dados e o valor voltou para 512 (#22) |
 | `vEncode` | `H264` | |
 | `audioIn` / `audioOut` | `1` / `5` | Áudio ligado (#25) |
 | `sdt` | `300` | 5 min gravando depois de desligar a ignição, antes do AOV |

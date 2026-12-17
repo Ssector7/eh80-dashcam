@@ -84,6 +84,18 @@ Pontos a decidir antes de começar:
 - Hospedagem com IP público (VPS), porta TCP aberta e firewall.
 - Um simulador de câmera JT808 para desenvolver sem hardware.
 
+Tarefas, quando a fase 1 estiver estável (antes acompanhadas na issue #4, fechada para não poluir a lista; pode virar outro repositório):
+
+- [ ] Servidor TCP JT808: registro, autenticação, heartbeat, posição, comandos e respostas.
+- [ ] Alarmes ADAS e DMS (protocolo de segurança proativa).
+- [ ] JT1078: receber áudio e vídeo (RTP sobre TCP) e entregar ao app (HLS ou WebRTC).
+- [ ] Implementar `CameraProvider` para o servidor próprio, no lugar da plataforma.
+- [ ] Simulador de câmera JT808 para desenvolver sem hardware.
+- [ ] Hospedagem com IP público (VPS), porta TCP e firewall.
+- [ ] Apontar o `Tcp1` da câmera para o servidor próprio: `*TCP1#<host>,<porta>*` pelo Configurator (`docs/text-commands.md`). Hoje é `y.gpstracktech.com,7788`.
+
+Pré-requisito: o backend fala com a câmera só pela interface `CameraProvider`, para a troca não exigir mudança no app.
+
 ## Stack Rust
 
 | Função | Crate |

@@ -74,7 +74,7 @@ POST /api/v1/auth/refresh
 ```
 
 - Só existe com o login ligado (senão, 404). Não usa `Authorization`: o token de renovação vai no corpo.
-- A cada renovação o servidor confere na BSJ, sem cache, se o usuário ainda está na conta (`getChildVehicle`). Usuário excluído ou fora da conta (401 da BSJ, ou resposta sem dados) recebe `401` e precisa logar de novo. Falha da BSJ dá `502`/`503`, nunca "usuário inativo".
+- A cada renovação o servidor confere na BSJ, sem cache, se o usuário ainda está na conta (`getChildVehicle`). Usuário excluído ou fora da conta (401 da BSJ) recebe `401` e precisa logar de novo. Falha da BSJ dá `502`/`503`, nunca "usuário inativo".
 - Devolve só um novo token de acesso. O token de renovação **não muda**: vale `AUTH_REFRESH_TTL_SECS` a partir do login, e depois disso o app faz login de novo.
 - Token inválido, expirado, anterior ao corte ou de acesso no lugar do de renovação: `401` com `unauthorized`.
 - Cada usuário pode renovar 10 vezes por minuto. Acima disso, `429` com `Retry-After`.
@@ -87,7 +87,7 @@ O servidor não tem banco (fase 1), então não guarda lista de tokens revogados
 - **Um usuário** (excluído ou tirado da conta na BSJ): perde o acesso quando o token de acesso expira, porque a renovação é recusada. Com `AUTH_TOKEN_TTL_SECS=900`, em até 15 minutos. As câmeras que ele via já somem em até `ACCESS_CACHE_TTL_SECS`, porque a lista vem da BSJ.
 - **Todos de uma vez** (vazamento, incidente): defina `AUTH_TOKENS_NOT_BEFORE` com a hora atual e reinicie. Todo token de acesso e de renovação emitido antes é recusado, e todos fazem login de novo. Depois que os tokens antigos expirarem a variável pode sair.
 - **Troca de senha não é detectada:** a BSJ não informa quando a senha muda, então quem já tem um token de renovação continua renovando até ele expirar (ou até o corte global). Ao trocar a senha por suspeita de vazamento, use também o corte global.
-- Confirmado na plataforma real (2026-12-17, #26): a BSJ não tem subusuário desativado, só excluído, e a exclusão dá 401. Atenção: um usuário ativo **sem nenhuma câmera** responde "No Data" e hoje também é tratado como inativo.
+- Confirmado na plataforma real (2026-12-17, #26): a BSJ não tem subusuário desativado, só excluído, e a exclusão dá 401. Um usuário ativo sem nenhuma câmera responde "No Data" com `data: []`, o que conta como ativo: ele entra no app, mas a lista de câmeras vem vazia (#36).
 
 ## Rotação da chave
 

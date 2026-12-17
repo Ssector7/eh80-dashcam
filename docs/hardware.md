@@ -45,3 +45,15 @@ Testado em 2026-12-14 com um chip M2M da Datatem (operadora Claro, portal BR Cap
   - A bolinha do **Tcp1** acende quando a conexão com o servidor está aberta.
 - No portal da Datatem, em *Conectividade*, dá para filtrar pelo ICCID e ver o último start, o IP e os bytes trafegados. Se a linha aparece "Conectado" mas com 0 bytes, a sessão abriu e nada trafegou.
 - Para confirmar na plataforma, use `POST /monitor/getRealTimeInfo`: com `onlineNum` 1 e `devTime` recente, a câmera está online.
+
+## Modo estacionamento (intervalo de envio)
+
+De fábrica, a EH80 manda um ponto a cada 30 s também com a ignição desligada (cerca de 2.900 pontos por dia com o carro parado), o que gasta dados e bateria.
+
+Configuração recomendada: **30 s com a ignição ligada e 1 h com ela desligada**, pelo comando de texto `*reint#1,30,3600*` (com os asteriscos), enviado por `GET /command/textDownload` ou pelo comando `report_interval` do servidor (`docs/server.md`). O `1` é o link TCP1, onde fica a plataforma. Os valores vão de 3 a 10.800 s; `0` desliga o envio naquele estado.
+
+- O `getResult` termina em `FAIL`/`NoResponse` mesmo quando o comando é aplicado. Confirme pela trilha (`getTrackList`): com a ignição desligada, os pontos devem vir espaçados de 3.600 s.
+- O `backParamSet` (tela *Return time interval* da plataforma) e o `locationIntervalSet` não funcionam na EH80.
+- A configuração fica gravada na câmera. Validado em 2026-12-17 com o carro em uso: pontos de hora em hora parado e a cada 30 s rodando, com alguns pontos extras nas curvas.
+- Logo depois de desligar a ignição, chegam 2 ou 3 pontos com ~5 min de intervalo antes de começar o ritmo de 1 h.
+- Para mandar comandos de texto com a câmera dormindo, abra antes o vídeo ao vivo (`docs/platform-api.md`).

@@ -49,7 +49,13 @@ O cliente lê e envia as horas da câmera no fuso de `BSJ_DEVICE_UTC_OFFSET` (pa
 
 ### Autenticação
 
-A chave é gerada na plataforma, com conta principal: *Monitor > Account > Edit > API Key*, informando o IP de origem. Também dá para obter por `POST /user/getUserKey` com usuário e senha. A documentação diz que a chamada não usa o cabeçalho `key`, mas **na prática ela exige**: sem ele a plataforma responde `504 Access code missing`, e com uma chave inválida `504 Author key invalid`. Com a chave válida e credenciais erradas: `{ "code": 400, "msg": "The user name or password is incorrect" }` (confirmado contra a API real, com um usuário que não existe). Resposta certa: `data` com `userId` e `userKey`. **Não confirmado** se a `userKey` muda a cada chamada (#19).
+A chave é gerada na plataforma, com conta principal: *Monitor > Account > Edit > API Key*, informando o IP de origem. Também dá para obter por `POST /user/getUserKey` com usuário e senha. A documentação diz que a chamada não usa o cabeçalho `key`, mas **na prática ela exige**: sem ele a plataforma responde `504 Access code missing`, e com uma chave inválida `504 Author key invalid`. Com a chave válida e credenciais erradas: `{ "code": 400, "msg": "The user name or password is incorrect" }` (confirmado contra a API real, com um usuário que não existe). Resposta certa: `data` com `userId` e `userKey`. **A `userKey` não muda a cada chamada** (testado em 2026-12-17 com um subusuário descartável, #19): duas chamadas seguidas devolveram a mesma chave, a primeira continuou valendo e a `BSJ_API_KEY` da conta principal não foi afetada.
+
+**Subusuários (testado em 2026-12-17, #26):**
+- Não existe "desativar": no painel e na API um subusuário só pode ser editado (dados e permissões por módulo) ou excluído.
+- `getChildVehicle` para um subusuário **ativo sem câmeras** responde `{"code":200,"msg":"No Data","data":[]}`.
+- Depois da exclusão, `getChildVehicle`, `getOne` e `getUserDevice` com o ID dele respondem HTTP 200 com `{"code":401,"msg":"No permission operate user"}`.
+- **`GET /user/getOne` devolve a senha do subusuário em texto puro** (campo `password`). Quem tem a chave da conta lê a senha de todos os subusuários. Nunca registre essa resposta em log.
 
 **A chave dá controle total** sobre usuários, organizações e dispositivos da conta. Nunca a coloque no repositório. Use a variável de ambiente `BSJ_API_KEY`.
 

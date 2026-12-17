@@ -87,7 +87,7 @@ O servidor não tem banco (fase 1), então não guarda lista de tokens revogados
 - **Um usuário** (excluído ou tirado da conta na BSJ): perde o acesso quando o token de acesso expira, porque a renovação é recusada. Com `AUTH_TOKEN_TTL_SECS=900`, em até 15 minutos. As câmeras que ele via já somem em até `ACCESS_CACHE_TTL_SECS`, porque a lista vem da BSJ.
 - **Todos de uma vez** (vazamento, incidente): defina `AUTH_TOKENS_NOT_BEFORE` com a hora atual e reinicie. Todo token de acesso e de renovação emitido antes é recusado, e todos fazem login de novo. Depois que os tokens antigos expirarem a variável pode sair.
 - **Troca de senha não é detectada:** a BSJ não informa quando a senha muda, então quem já tem um token de renovação continua renovando até ele expirar (ou até o corte global). Ao trocar a senha por suspeita de vazamento, use também o corte global.
-- **Não confirmado** na plataforma real: se um usuário *desativado* (e não excluído) também deixa de aparecer em `getChildVehicle` (#26).
+- Confirmado na plataforma real (2026-12-17, #26): a BSJ não tem subusuário desativado, só excluído, e a exclusão dá 401. Atenção: um usuário ativo **sem nenhuma câmera** responde "No Data" e hoje também é tratado como inativo.
 
 ## Rotação da chave
 
@@ -99,7 +99,7 @@ Para trocar a chave de assinatura sem derrubar quem está logado:
 4. Depois de `AUTH_REFRESH_TTL_SECS` (o prazo do token mais longo), remova `AUTH_JWT_PREVIOUS_KEY` e reinicie.
 
 Se a chave antiga **vazou**, não use `AUTH_JWT_PREVIOUS_KEY`: troque a chave e todos fazem login de novo. Em HS256 vale o mesmo com o segredo anterior. Quando os tokens vêm da aplicação original, a rotação segue o mesmo caminho, com a chave pública dela.
-- **Risco não verificado:** não sabemos se `getUserKey` troca a chave de API do usuário a cada chamada. Se trocar, logar com a conta principal invalidaria a `BSJ_API_KEY`. Use só subusuários e teste antes com um descartável (#19).
+- `getUserKey` não troca a chave de API a cada chamada (testado em 2026-12-17 com um subusuário, #19): o login não invalida a `BSJ_API_KEY`. A conta principal não foi testada; prefira subusuários.
 
 ## Permissões: quais câmeras o usuário vê
 

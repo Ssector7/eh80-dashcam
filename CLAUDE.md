@@ -44,6 +44,9 @@ Use **Conventional Commits** (commits semânticos): `tipo(escopo opcional): desc
 
 - Nunca coloque a chave da API (`BSJ_API_KEY`), IMEI, ICCID ou Device ID da câmera em arquivos versionados.
 - Chaves ficam em variável de ambiente ou em `.env`, que está no `.gitignore`.
+- **Onde está a chave hoje:** `BSJ_API_KEY` é uma variável de ambiente do **usuário do Windows**. Não existe `.env` no repositório. Use `$env:BSJ_API_KEY` (PowerShell) ou `$BSJ_API_KEY` (Bash) direto, sem procurar arquivo. Para conferir sem mostrar o valor: `[bool][Environment]::GetEnvironmentVariable("BSJ_API_KEY","User")`. Se der `True` e a sessão não enxergar, o app foi aberto antes da variável existir: reinicie o Claude.
+- Nunca imprima o valor da chave em saída de comando, log, issue ou mensagem.
+- Chamadas diretas à plataforma precisam dos cabeçalhos `key` e `version: 1.0` (sem `version` a resposta é `400 Missing version number`).
 
 ## Projeto
 

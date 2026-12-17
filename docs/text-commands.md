@@ -4,6 +4,8 @@ Resumo da lista oficial da BSJ para a versão de parâmetros `CD170001`, que é 
 
 ## Como mandar
 
+**Decisão (2026-12-17, #33):** a configuração da câmera (`reint`, `plate`, APN, vídeo, alarmes) é feita **na instalação, pelo Configurator com AirConfig**, onde a resposta aparece na hora e não gasta dados do chip. Pela plataforma, os comandos de texto ficam como recurso eventual: com a câmera dormindo só são aplicados com o vídeo ao vivo aberto, e a plataforma nunca devolve a resposta, então o servidor não reenvia nem confirma, e o resultado `failed` dele não quer dizer que o comando falhou. Confirme pelo efeito (trilha, vídeo) ou pelo `*getinfo#...*` no Configurator.
+
 - **Sempre entre asteriscos:** `*comando#parâmetros*`. Sem eles a câmera ignora o comando.
 - **Pela plataforma:** `GET /command/textDownload?terminalNo=<ID>&text=<comando>`. Com a câmera dormindo (AOV), abra antes o vídeo ao vivo (`docs/platform-api.md`). O `getResult` não confirma se o comando foi aplicado.
 - **Pelo Configurator**, na aba *Debug&Logs*, campo *Send* (USB ou AirConfig). Não gasta dados do chip (`docs/hardware.md`).

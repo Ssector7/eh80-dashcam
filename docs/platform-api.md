@@ -207,7 +207,7 @@ Outros comandos documentados, mais específicos de veículo: bluetooth, combust�
 |---|---|---|---|
 | `groupId` | number | sim | Do `/group/list` |
 | `plate` | string | sim | Nome do dispositivo |
-| `vehicleType` | number | sim | De `/vehicle/getDeviceType` |
+| `vehicleType` | number | sim | Tipo de objeto (carro, caminhão etc.), de `/vehicle/getDeviceType`. Não é o modelo da câmera: a EH80 está cadastrada com `1` |
 | `terminalNo` | string | sim | Device ID. Protocolo 1 (808): 11, 12 ou 20 dígitos. Protocolos 2 a 6: 15 dígitos |
 | `terminalType` | string | sim | `name` de `/vehicle/getTerminalType` |
 | `cameraNum` | number | sim | Número de câmeras (0 se não for de vídeo). EH80: 1 |
@@ -243,7 +243,7 @@ Resposta (`data`): `requestTime`, `onlineNum`, `offlineNum`, `bkdCount` e `list[
 
 Parâmetros de consulta: `beginTime`, `endTime` (até 7 dias), `queryType` (0 nome, 1 ID), `queryParam`, `filterTime` (minutos de parada), `stopStatus` (0 filtra, 1 não filtra), `posStatus` (0 só com posição, 1 tudo, 2 só sem posição).
 
-Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`, `speed`, `direct`, `mileage`, `accState`, `positionState`, `runState` (1 andando, 2 parado, 3 ocioso), `stopTime`, `typeAlarm`, `alarmLevelInt` (1 grave a 4 aviso), `returnPass` (1 = dado reenviado depois), `pointType` (1 ocioso, 2 parada), entre outros. Também `trackTotal`, `runTime`, `firstTime`, `lastTime`.
+Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`, `speed`, `direct`, `mileage`, `accState`, `positionState` (1 com posição, 0 sem posição: não usa os códigos do `posState`; documentação oficial, confirmado na trilha real, #28), `runState` (1 andando, 2 parado, 3 ocioso), `stopTime`, `typeAlarm`, `alarmLevelInt` (1 grave a 4 aviso), `returnPass` (1 = dado reenviado depois), `pointType` (1 ocioso, 2 parada), entre outros. Também `trackTotal`, `runTime`, `firstTime`, `lastTime`.
 
 ### Vídeo
 
@@ -340,6 +340,5 @@ Em 2026-12-12, com uma chave real e só consultas de leitura:
 
 ## Dúvidas em aberto
 
-- `vehicleType` correto para a EH80 (o modelo em si já foi confirmado, ver abaixo).
 - Formato do stream de vídeo ao vivo e se há API de stream direta (a documentação só descreve iframe e SDK).
 - Custo e validade da plataforma (`vehicleRecharge`, `expireDate`).

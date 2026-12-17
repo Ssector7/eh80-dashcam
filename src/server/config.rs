@@ -26,6 +26,8 @@ pub const ENV_AUTH_JWT_SIGNING_KEY_FILE: &str = "AUTH_JWT_SIGNING_KEY_FILE";
 pub const ENV_AUTH_TOKEN_TTL_SECS: &str = "AUTH_TOKEN_TTL_SECS";
 pub const ENV_AUTH_REFRESH_TTL_SECS: &str = "AUTH_REFRESH_TTL_SECS";
 pub const ENV_CORS_ALLOWED_ORIGINS: &str = "CORS_ALLOWED_ORIGINS";
+pub const ENV_VIDEO_SESSIONS_PER_DAY: &str = "VIDEO_SESSIONS_PER_DAY";
+pub const ENV_VIDEO_MAX_SESSION_SECS: &str = "VIDEO_MAX_SESSION_SECS";
 
 /// Tamanho mínimo do segredo HS256, em bytes.
 pub const MIN_HS256_SECRET_LEN: usize = 32;
@@ -36,6 +38,10 @@ const TOKEN_TTL_RANGE: RangeInclusive<u64> = 60..=86_400;
 /// Validade padrão e limites do token de renovação: 7 dias, de 5 minutos a 30 dias.
 pub const DEFAULT_REFRESH_TTL_SECS: u64 = 7 * 86_400;
 const REFRESH_TTL_RANGE: RangeInclusive<u64> = 300..=30 * 86_400;
+/// Sessões de vídeo por usuário a cada 24 h, e duração máxima de cada uma (#22).
+pub const DEFAULT_VIDEO_SESSIONS_PER_DAY: u32 = 10;
+pub const DEFAULT_VIDEO_MAX_SESSION_SECS: u64 = 300;
+const VIDEO_MAX_SESSION_RANGE: RangeInclusive<u64> = 30..=3600;
 
 /// Como validar os tokens de login.
 #[derive(Clone)]
@@ -73,6 +79,10 @@ pub struct ServerConfig {
     pub login: Option<LoginConfig>,
     /// Origens aceitas pelo CORS (versão web). Vazio desliga o CORS.
     pub cors_allowed_origins: Vec<String>,
+    /// Sessões de vídeo por usuário a cada 24 h. `0` desliga a cota.
+    pub video_sessions_per_day: u32,
+    /// Duração máxima de uma sessão de vídeo, informada ao app.
+    pub video_max_session_secs: u64,
 }
 
 impl std::fmt::Debug for ServerConfig {
@@ -83,6 +93,8 @@ impl std::fmt::Debug for ServerConfig {
             .field("algorithm", &self.auth.algorithm)
             .field("access_cache_ttl", &self.access_cache_ttl)
             .field("cors_allowed_origins", &self.cors_allowed_origins)
+            .field("video_sessions_per_day", &self.video_sessions_per_day)
+            .field("video_max_session_secs", &self.video_max_session_secs)
             .finish_non_exhaustive()
     }
 }
@@ -269,6 +281,18 @@ impl ServerConfig {
             None => QuotaConfig::default().max_requests,
         };
 
+        let video_sessions_per_day: u32 = match optional(ENV_VIDEO_SESSIONS_PER_DAY) {
+            Some(v) => v.trim().parse().map_err(|e| {
+                Error::Config(format!("{ENV_VIDEO_SESSIONS_PER_DAY} inválido: {e}"))
+            })?,
+            None => DEFAULT_VIDEO_SESSIONS_PER_DAY,
+        };
+        let video_max_session_secs = secs_from_env(
+            ENV_VIDEO_MAX_SESSION_SECS,
+            DEFAULT_VIDEO_MAX_SESSION_SECS,
+            VIDEO_MAX_SESSION_RANGE,
+        )?;
+
         let cors_allowed_origins = match optional(ENV_CORS_ALLOWED_ORIGINS) {
             Some(raw) => parse_cors_origins(&raw)?,
             None => Vec::new(),
@@ -281,6 +305,8 @@ impl ServerConfig {
             alarm_user_limit_per_min,
             login: LoginConfig::from_env()?,
             cors_allowed_origins,
+            video_sessions_per_day,
+            video_max_session_secs,
         })
     }
 }

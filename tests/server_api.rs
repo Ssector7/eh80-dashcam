@@ -645,6 +645,80 @@ async fn video_entrega_token_temporario() {
     assert_eq!(body["token"], "t0k3n");
     assert_eq!(body["expires_in_secs"], 300);
     assert_eq!(body["device_id"], "111");
+    assert_eq!(body["max_session_secs"], 300);
+    assert_eq!(body["codetype"], 1);
+}
+
+#[tokio::test]
+async fn video_tem_cota_de_sessoes_por_usuario() {
+    let mut app = app().await;
+    app.state = app
+        .state
+        .clone()
+        .with_video_limits(2, std::time::Duration::from_secs(120));
+    app.router = router(app.state.clone());
+    app.user("rafa", &["111"]).await;
+    app.user("bia", &["111"]).await;
+    let rafa = app.login("rafa").await;
+    let bia = app.login("bia").await;
+
+    for _ in 0..2 {
+        let (status, _, body) = app
+            .call(get("/api/v1/devices/111/video", Some(&rafa)))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(body["max_session_secs"], 120);
+    }
+    let (status, headers, body) = app
+        .call(get("/api/v1/devices/111/video", Some(&rafa)))
+        .await;
+    assert_eq!(status, StatusCode::TOO_MANY_REQUESTS);
+    assert!(headers.contains_key(header::RETRY_AFTER));
+    assert_eq!(body["error"]["code"], "quota_exceeded");
+
+    // A cota é de cada usuário.
+    let (status, _, _) = app.call(get("/api/v1/devices/111/video", Some(&bia))).await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn video_sem_acesso_nao_gasta_cota() {
+    let mut app = app().await;
+    app.state = app
+        .state
+        .clone()
+        .with_video_limits(1, std::time::Duration::from_secs(300));
+    app.router = router(app.state.clone());
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    let (status, _, _) = app
+        .call(get("/api/v1/devices/222/video", Some(&token)))
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _, _) = app
+        .call(get("/api/v1/devices/111/video", Some(&token)))
+        .await;
+    assert_eq!(status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn video_com_cota_zero_nao_limita() {
+    let mut app = app().await;
+    app.state = app
+        .state
+        .clone()
+        .with_video_limits(0, std::time::Duration::from_secs(300));
+    app.router = router(app.state.clone());
+    app.user("rafa", &["111"]).await;
+    let token = app.login("rafa").await;
+
+    for _ in 0..20 {
+        let (status, _, _) = app
+            .call(get("/api/v1/devices/111/video", Some(&token)))
+            .await;
+        assert_eq!(status, StatusCode::OK);
+    }
 }
 
 // ---- Erros da plataforma ----

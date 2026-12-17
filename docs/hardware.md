@@ -45,6 +45,7 @@ Testado em 2026-12-14 com um chip M2M da Datatem (operadora Claro, portal BR Cap
   - A bolinha do **Tcp1** acende quando a conexão com o servidor está aberta.
 - No portal da Datatem, em *Conectividade*, dá para filtrar pelo ICCID e ver o último start, o IP e os bytes trafegados. Se a linha aparece "Conectado" mas com 0 bytes, a sessão abriu e nada trafegou.
 - Para confirmar na plataforma, use `POST /monitor/getRealTimeInfo`: com `onlineNum` 1 e `devTime` recente, a câmera está online.
+- **Franquia de 1 GB/mês: quando acaba, a operadora corta os dados** até o próximo ciclo. Não há redução de velocidade nem cobrança de excedente. Sem dados, a câmera fica offline na plataforma: sem posição, alertas, comandos e vídeo. O vídeo é o que mais gasta (ver `docs/server.md`, *Vídeo*, e a issue #22).
 
 ## Modo estacionamento (intervalo de envio)
 

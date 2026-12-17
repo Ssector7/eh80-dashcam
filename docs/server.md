@@ -26,6 +26,8 @@ Quando existir o servidor JT808/JT1078 próprio (fase 2), aí sim entram banco e
 | `AUTH_REFRESH_TTL_SECS` | não | `604800` (7 dias) | Validade do token de renovação, de 300 a 2592000 (30 dias), nunca menor que `AUTH_TOKEN_TTL_SECS` |
 | `CORS_ALLOWED_ORIGINS` | não | | Origens da versão web, separadas por vírgula (`https://app.exemplo.com,http://localhost:5173`). Vazio desliga o CORS (ver *CORS*) |
 | `ALARM_USER_LIMIT_PER_MIN` | não | `3` | Pedidos de alertas por minuto, por usuário (ver *Alertas*). `0` desliga |
+| `VIDEO_SESSIONS_PER_DAY` | não | `10` | Tokens de vídeo por usuário a cada 24 h (ver *Vídeo*). `0` desliga |
+| `VIDEO_MAX_SESSION_SECS` | não | `300` | Duração máxima de uma sessão de vídeo, de 30 a 3600, devolvida ao app em `max_session_secs` |
 | `BIND_ADDR` | não | `127.0.0.1:3000` | Endereço e porta do servidor |
 | `BSJ_BASE_URL` | não | `https://y.gpstracktech.com/api` | Troca o endereço da plataforma (testes) |
 | `BSJ_DEVICE_UTC_OFFSET` | não | `-03:00` | Fuso configurado nas câmeras, no formato `±HH:MM`. A plataforma repassa a hora que a câmera informa, sem converter: todas as câmeras precisam estar neste fuso (ver `docs/platform-api.md`, *Datas*) |
@@ -123,7 +125,7 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 | GET | `/api/v1/devices/{id}` | Estado de uma câmera |
 | POST | `/api/v1/devices/{id}/commands` | Envia comando. Devolve 202 e `{ "command_id" }` |
 | GET | `/api/v1/devices/{id}/commands/{command_id}` | Resultado: `pending`, `succeeded` ou `failed` |
-| GET | `/api/v1/devices/{id}/video` | Token temporário de vídeo (5 minutos) |
+| GET | `/api/v1/devices/{id}/video` | Token temporário de vídeo (5 minutos), com cota por usuário (ver *Vídeo*) |
 | GET | `/api/v1/devices/{id}/alarms` | Alertas de uma câmera (intervalo e paginação) |
 | GET | `/api/v1/alarms` | Alertas de todas as câmeras do usuário |
 
@@ -197,9 +199,22 @@ Valor inválido responde 400. A resposta ordena do mais recente para o mais anti
 - **Tokens.** Validados com o algoritmo fixo da configuração. Token expirado, de outra chave ou sem `sub` dá `401`.
 - **IDs de câmera** só aceitam letras e números, porque a plataforma recebe listas separadas por vírgula. Um ID com vírgula consultaria outras câmeras. IDs de comando só aceitam letras, números e hífen.
 - **Erros da plataforma** viram mensagens genéricas para o cliente. Os detalhes ficam só no log, e nenhuma chave é registrada.
-- **Token de vídeo.** É do tipo "da conta" na plataforma. O servidor só o entrega para quem tem acesso à câmera pedida.
+- **Token de vídeo.** É do tipo "da conta" na plataforma. O servidor só o entrega para quem tem acesso à câmera pedida, dentro da cota de vídeo (ver *Vídeo*).
 - **Cabeçalhos em toda resposta:** `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`, `Referrer-Policy: no-referrer` e `Cache-Control: no-store` (dados por usuário não ficam em cache de proxy nem de navegador). O `Strict-Transport-Security` fica no proxy, que é quem fala HTTPS.
 - **Limite de corpo:** 16 KiB por requisição. Acima disso, `413` com `{ "error": { "code": "payload_too_large" } }`.
+
+## Vídeo
+
+O vídeo é o que mais gasta o chip da câmera: o stream secundário consome de 2 a 2,7 MB por minuto (medido em 2026-12-16), e o principal bem mais. O stream passa direto entre o player e a plataforma, então o servidor não consegue cortá-lo. Ele controla o que dá (#22). Resposta de `GET /api/v1/devices/{id}/video`:
+
+```json
+{ "device_id": "...", "token": "...", "expires_in_secs": 300, "max_session_secs": 300, "codetype": 1 }
+```
+
+- **Cota por usuário:** cada usuário pode pedir `VIDEO_SESSIONS_PER_DAY` tokens de vídeo a cada 24 h (10 por padrão), em janela deslizante e somando todas as câmeras dele. Acima disso, `429` com `quota_exceeded` e `Retry-After`. Pedido de câmera sem acesso (404) não conta. A cota fica na memória e zera quando o servidor reinicia.
+- **`max_session_secs`:** o app deve fechar o player depois desse tempo (`VIDEO_MAX_SESSION_SECS`). O token só vale para abrir a conexão: um stream aberto continua até alguém fechar, mesmo depois de o token vencer.
+- **`codetype`:** valor para o `param` do iframe. `1` é o stream secundário (1280x720), que gasta menos que o principal.
+- O app deve avisar que o vídeo consome a franquia de dados da câmera e não reabrir o player sozinho.
 
 ## CORS
 

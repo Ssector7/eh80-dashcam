@@ -85,6 +85,10 @@ async fn serve() -> Result<(), Error> {
             max_requests: cfg.alarm_user_limit_per_min,
             ..QuotaConfig::default()
         })
+        .with_video_limits(
+            cfg.video_sessions_per_day,
+            std::time::Duration::from_secs(cfg.video_max_session_secs),
+        )
         .with_cors(cfg.cors_allowed_origins.clone());
     let state = match login {
         Some(login) => state.with_login(login),

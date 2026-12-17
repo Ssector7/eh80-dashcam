@@ -206,6 +206,11 @@ struct VideoAccessResponse {
     device_id: String,
     token: String,
     expires_in_secs: u64,
+    /// O app deve fechar o player depois deste tempo: o token só vale para
+    /// abrir a conexão, e um stream aberto continua até alguém fechar.
+    max_session_secs: u64,
+    /// `codetype` do player: 1 é o stream secundário, que gasta menos dados.
+    codetype: u8,
 }
 
 async fn video_access<P: CameraProvider + 'static>(
@@ -214,11 +219,18 @@ async fn video_access<P: CameraProvider + 'static>(
     Path(id): Path<String>,
 ) -> Result<Json<VideoAccessResponse>, ApiError> {
     let device = require_device(&state, &user, &id).await?;
+    // Conta só pedidos de câmeras às quais o usuário tem acesso.
+    state
+        .video_quota
+        .check(&user.id)
+        .map_err(ApiError::quota_exceeded)?;
     let access = state.provider.video_access().await?;
     Ok(Json(VideoAccessResponse {
         device_id: device.0,
         token: access.token,
         expires_in_secs: access.valid_for.as_secs(),
+        max_session_secs: state.video_max_session.as_secs(),
+        codetype: 1,
     }))
 }
 

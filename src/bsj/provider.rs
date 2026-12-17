@@ -38,6 +38,13 @@ impl CameraProvider for BsjClient {
                 channel,
                 resolution,
             } => self.instant_shot(&[id], channel, resolution).await?,
+            Command::ReportInterval {
+                acc_on_secs,
+                acc_off_secs,
+            } => {
+                self.report_interval(&[id], acc_on_secs, acc_off_secs)
+                    .await?
+            }
         };
         command_id_from(id, dispatch)
     }

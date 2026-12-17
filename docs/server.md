@@ -132,9 +132,12 @@ Tudo em `/api/v1` exige `Authorization: Bearer <token>`. Erros têm sempre o for
 ```json
 { "command": "wake" }
 { "command": "snapshot", "channel": 1, "resolution": 1 }
+{ "command": "report_interval", "acc_on_secs": 30, "acc_off_secs": 3600 }
 ```
 
 `channel` vai de 0 a 16 (padrão 1) e `resolution` de 1 a 8 (padrão 1). Para vídeo com a câmera dormindo (AOV), envie `wake` antes.
+
+`report_interval` define o intervalo de envio de posição, em segundos, com a ignição ligada (`acc_on_secs`) e desligada (`acc_off_secs`). Os dois são obrigatórios; cada um é `0` (desliga o envio naquele estado) ou de 3 a 10.800. O servidor manda à câmera o comando de texto `*reint#1,<ligado>,<desligado>*` (com os asteriscos) por `GET /command/textDownload`, como indicou o suporte da BSJ (o `1` é o link TCP1, onde fica a plataforma).
 
 ## Alertas
 

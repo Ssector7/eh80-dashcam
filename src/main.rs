@@ -5,7 +5,7 @@
 //! ```
 //!
 //! Não há comando nem rota para cadastrar usuários ou câmeras: isso fica na
-//! aplicação original. Veja `docs/server.md` para a configuração.
+//! plataforma do fornecedor (BSJ). Veja `docs/server.md` para a configuração.
 
 use std::process::ExitCode;
 

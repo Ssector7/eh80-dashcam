@@ -1,4 +1,4 @@
-//! Validação dos tokens emitidos pela aplicação original.
+//! Validação dos tokens JWT: os do login e os de um emissor externo opcional.
 
 use eh80_camera::server::config::AuthConfig;
 use eh80_camera::server::identity::TokenVerifier;

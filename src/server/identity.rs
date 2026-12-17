@@ -1,8 +1,8 @@
 //! Identidade do usuário: valida o token JWT do app.
 //!
-//! O token vem da aplicação original ou do login deste servidor (quando
-//! ligado). Aqui só se confere a assinatura, a validade e o corte global, e o
-//! campo `sub` vira o ID do usuário.
+//! O token vem do login deste servidor ou, opcionalmente, de outro emissor que
+//! assine com a chave configurada. Aqui só se confere a assinatura, a validade
+//! e o corte global, e o campo `sub` vira o ID do usuário.
 
 use axum::extract::FromRequestParts;
 use axum::http::header::AUTHORIZATION;
@@ -34,7 +34,7 @@ struct Claims {
 /// Que tipo de token a rota espera.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum TokenKind {
-    /// Token de acesso: sem `token_use` (aplicação original) ou `access`.
+    /// Token de acesso: sem `token_use` (emissor externo) ou `access`.
     Access,
     /// Token de renovação, emitido só pelo login deste servidor.
     Refresh,

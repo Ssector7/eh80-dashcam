@@ -169,7 +169,7 @@ impl Authenticator for FakeAuthenticator {
     }
 }
 
-/// Permissões falsas: o que a aplicação original responderia.
+/// Permissões falsas: o que a plataforma responderia.
 #[derive(Default)]
 struct FakeAccess {
     devices: Mutex<HashMap<String, Vec<String>>>,
@@ -241,7 +241,7 @@ async fn app_with_quota(quota: QuotaConfig) -> App {
     }
 }
 
-/// Token como a aplicação original o emitiria.
+/// Token assinado com a chave do servidor, como um emissor externo o faria.
 fn mint(secret: &str, sub: &str, ttl_secs: i64) -> String {
     let now = chrono::Utc::now().timestamp();
     encode(
@@ -261,7 +261,7 @@ impl App {
         (parts.status, parts.headers, json)
     }
 
-    /// Define as câmeras que a aplicação original diz que o usuário tem.
+    /// Define as câmeras que a plataforma diz que o usuário tem.
     async fn user(&self, name: &str, devices: &[&str]) {
         self.access.devices.lock().unwrap().insert(
             name.to_owned(),
@@ -269,7 +269,7 @@ impl App {
         );
     }
 
-    /// Token do usuário, como a aplicação original o emitiria.
+    /// Token do usuário, assinado direto com a chave (sem passar pelo login).
     async fn login(&self, name: &str) -> String {
         mint(SECRET, name, 3600)
     }
@@ -305,7 +305,7 @@ async fn health_nao_exige_token() {
 }
 
 #[tokio::test]
-async fn token_da_aplicacao_original_da_acesso() {
+async fn token_assinado_com_a_chave_da_acesso() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
     let token = app.login("rafa").await;
@@ -343,13 +343,12 @@ async fn token_expirado_e_recusado() {
 // ---- Escopo: sem cadastro de usuários nem de câmeras ----
 
 #[tokio::test]
-async fn nao_ha_rotas_de_login_nem_de_cadastro() {
+async fn nao_ha_rotas_de_cadastro() {
     let app = app().await;
     app.user("rafa", &["111"]).await;
     let token = app.login("rafa").await;
 
     for (method, uri) in [
-        ("POST", "/api/v1/auth/login"),
         ("POST", "/api/v1/users"),
         ("PUT", "/api/v1/users/rafa"),
         ("POST", "/api/v1/vehicles"),
@@ -367,7 +366,7 @@ async fn nao_ha_rotas_de_login_nem_de_cadastro() {
     }
 }
 
-// ---- Permissões vindas da aplicação original ----
+// ---- Permissões vindas da plataforma ----
 
 #[tokio::test]
 async fn permissoes_mudam_sem_reiniciar_o_servidor() {
@@ -377,7 +376,7 @@ async fn permissoes_mudam_sem_reiniciar_o_servidor() {
     let (status, ..) = app.call(get("/api/v1/devices/111", Some(&token))).await;
     assert_eq!(status, StatusCode::OK);
 
-    app.user("rafa", &[]).await; // a aplicação original revogou o acesso
+    app.user("rafa", &[]).await; // a plataforma revogou o acesso
     let (status, ..) = app.call(get("/api/v1/devices/111", Some(&token))).await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
@@ -1073,7 +1072,7 @@ fn login_request(user: &str, pass: &str) -> Request<Body> {
 
 #[tokio::test]
 async fn login_desligado_responde_404_mesmo_com_corpo_estranho() {
-    let app = app().await; // sem LoginService
+    let app = app().await; // sem LoginService, como com AUTH_LOGIN_ENABLED=false
     for body in [
         json!({ "username": "ana", "password": "s3nha!" }),
         json!({}),
@@ -1338,7 +1337,7 @@ async fn token_de_renovacao_nao_serve_como_acesso_e_vice_versa() {
     let (status, ..) = app.call(get("/api/v1/devices", Some(&refresh))).await;
     assert_eq!(status, StatusCode::UNAUTHORIZED);
 
-    // nem o token de acesso, nem o da aplicação original servem para renovar
+    // nem o token de acesso, nem um token externo servem para renovar
     for token in [access, mint(SECRET, "rafa", 3600)] {
         let (status, _, body) = app.call(refresh_request(&token)).await;
         assert_eq!(status, StatusCode::UNAUTHORIZED);
@@ -1534,5 +1533,22 @@ fn origens_do_cors_sao_validadas() {
         "https://",
     ] {
         assert!(parse_cors_origins(bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn login_vem_ligado_por_padrao() {
+    use eh80_camera::server::config::parse_login_enabled;
+    for (raw, enabled) in [
+        (None, true),
+        (Some("true"), true),
+        (Some("1"), true),
+        (Some(" false "), false),
+        (Some("0"), false),
+    ] {
+        assert_eq!(parse_login_enabled(raw).unwrap(), enabled, "{raw:?}");
+    }
+    for bad in ["sim", "TRUE", "yes"] {
+        assert!(parse_login_enabled(Some(bad)).is_err(), "{bad}");
     }
 }

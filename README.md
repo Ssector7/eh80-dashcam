@@ -5,6 +5,7 @@
 | [docs/hardware.md](docs/hardware.md) | Resumo do datasheet do EH80 |
 | [docs/driver-setup.md](docs/driver-setup.md) | Driver FTDI FT4232H no Windows 11 (Integridade de memória) |
 | [docs/platform-api.md](docs/platform-api.md) | API REST da plataforma, autenticação e endpoints |
+| [docs/text-commands.md](docs/text-commands.md) | Comandos de texto da EH80 (`reint`, `plate`, AOV, vídeo) |
 | [docs/architecture.md](docs/architecture.md) | Caminhos de integração e stack Rust sugerida |
 | [docs/server.md](docs/server.md) | Servidor HTTP: configuração, comandos, endpoints e segurança |
 | [docs/protocols/](docs/protocols) | Texto extraído dos PDFs do fabricante (JT808, JT1078, segurança proativa, datasheet) |

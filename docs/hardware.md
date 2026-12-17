@@ -64,7 +64,7 @@ Configuração recomendada: **30 s com a ignição ligada e 1 h com ela desligad
 Lido em 2026-12-17 com a câmera instalada, pelo AirConfig (conexão sem cabo, indicada pelo suporte da BSJ para mandar comandos sem abrir o vídeo ao vivo).
 
 - **Debug&Logs** é um console de comandos de texto: o Configurator conversa com a câmera pelos mesmos comandos `*...*` do `textDownload` (`*getinfo:system*`, `*debug#ON,60*`, `*tool#*`) e tem um campo **Send** para mandar comandos à mão, como `*reint#...*` e `*plate#...*`, sem gastar dados do chip (#33).
-- A lista de comandos de texto da EH80 fica no link *SMS Info* do rodapé: `https://y.gpstracktech.com/#/loginv2/help/ProtocolDocument?protocol=CD170001` (`CD170001` é a *Param Version*).
+- A lista de comandos de texto da EH80 fica no link *SMS Info* do rodapé. Resumo em `docs/text-commands.md`.
 - **Servidor de dispositivos:** o `getinfo:gprs` mostra o TCP1 em `y.gpstracktech.com`, porta **7788**.
 - **AOV Settings:** detecção de pessoas e de veículos (ligadas, sensibilidade baixa), frequência de detecção de 1 s, marcação a cada 5 min e moldura na imagem (OSD). Não tem opção de quando a câmera dorme.
 - **Video Settings:**

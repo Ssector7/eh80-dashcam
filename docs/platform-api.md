@@ -250,6 +250,7 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
 ### Vídeo
 
 - **Ao vivo e playback:** é feito no **navegador**, por iframe da página `https://y.gpstracktech.com/#/videoapi/demo` ou pelo SDK de áudio e vídeo. Há SDK separado para Android e iOS. A documentação de vídeo fica em `/#/videoapi/demo/doc` e não exige chave.
+- **Sem stream direto:** a BSJ confirmou em 2026-12-17 que não há URL de stream (HLS, FLV, WebRTC) para player próprio: só o iframe e o SDK. Player próprio só com o servidor JT1078 da fase 2 (`docs/architecture.md`).
 - **SDK mobile não suporta a EH80:** a BSJ confirmou em 2026-12-14 que a EH80 ainda não é suportada pelo SDK de Android e iOS ("currently not supported, we have to add it to the SDK"), sem previsão. Para o app sobram o iframe em WebView e o servidor JT1078 próprio (issue #4).
 - **Token temporário:** `GET /video/getAvSdkTempTk` devolve `tempTk` (válido por 5 minutos), para usar no SDK no lugar da chave real.
 - **Iframe testado com a EH80 (2026-12-14):** ao vivo e playback funcionam embutidos em outra origem, com o `tempTk` no lugar da chave.
@@ -258,7 +259,7 @@ Resposta: `baseInfo` do dispositivo e `trackList[]` com `devTime`, `lon`, `lat`,
   - Stream secundário 1280x720 a 25 fps; principal 1920x1080. H264. O player começa mudo, por isso o autoplay passa.
   - **Consumo medido (2026-12-16):** stream secundário, cena noturna e parada, de 34 a 45 KB/s, cerca de 2 a 2,7 MB por minuto (#22). Ao vivo funciona com o carro estacionado e a ignição desligada.
   - O texto sobreposto ao vídeo (placa e canal) vem da configuração da câmera, não do cadastro da plataforma: a nossa mostrava `EBW1G45` com a placa cadastrada `EBW1G75`. Corrigido em 2026-12-16 com o comando de texto `*plate#EBW1G75*` (ver *Comandos de texto com a câmera em AOV*).
-  - **Sem áudio:** nenhum dos dois streams trouxe áudio, embora a câmera tenha microfone (issue a parte).
+  - **Sem áudio:** nenhum dos dois streams trouxe áudio, embora a câmera tenha microfone e o `audioIn` esteja ligado (#25). O suporte lembrou que o player começa mudo, mas no teste de 2026-12-14 o player já indicava `hasAudio: false` e 0 bytes de áudio com o som ligado. Refazer depois da atualização de firmware.
   - **Validade do token:** o token só vale para abrir a conexão. Um stream aberto continua depois dos 5 minutos, mas uma conexão nova com token vencido falha com "Not logged in". Pedir o token de novo antes do vencimento devolve o **mesmo** token, com o mesmo `createTime`, sem renovar o prazo. Peça o token logo antes de abrir o player.
   - O vídeo estica para preencher o iframe: o container precisa ter proporção 16:9.
   - Testado em navegador desktop e com viewport e user agent de Android emulados. WebView real em Android e iOS (tela cheia, autoplay no iOS) ainda não foi testado (issue #24).
@@ -342,5 +343,4 @@ Em 2026-12-12, com uma chave real e só consultas de leitura:
 
 ## Dúvidas em aberto
 
-- Formato do stream de vídeo ao vivo e se há API de stream direta (a documentação só descreve iframe e SDK).
-- Custo e validade da plataforma (`vehicleRecharge`, `expireDate`).
+- Custo da renovação por dispositivo e por ano (`vehicleRecharge` desconta do saldo da conta; a nossa vence em 2027-02-14).

@@ -94,3 +94,10 @@ Respostas de `*getinfo#param*` e `*getinfo#video*` pelo console do Configurator 
 | `vEncode` | `H264` | |
 | `audioIn` / `audioOut` | `1` / `5` | Áudio ligado (#25) |
 | `sdt` | `300` | 5 min gravando depois de desligar a ignição, antes do AOV |
+
+## Firmware
+
+- Versão instalada: `EH80BSJJTS211V023_260129` (DVR `EH80_customer_20260124143114`).
+- Em 2026-12-17 o suporte da BSJ considerou esse firmware **antigo** e recomendou atualizar antes de investigar a foto que não chega à plataforma (#30), com atualização **local pelo cartão**: copiar os dois arquivos extraídos que eles enviam para a raiz do cartão TF, colocar o cartão na câmera e esperar. **LED amarelo:** atualizando. **LED verde:** concluído.
+- Depois de atualizar, confira a configuração com `*getinfo#param*` e `*getinfo#video*` (ver *Configuração de referência*): `reint`, `plate`, APN e servidor precisam continuar iguais.
+- Segundo o suporte, os eventos do AOV (pessoa ou veículo detectado) **não enviam** foto nem vídeo sozinhos (#22).

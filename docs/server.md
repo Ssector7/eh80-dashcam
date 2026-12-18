@@ -116,6 +116,20 @@ A validação não depende do login: qualquer sistema que assine tokens com a ch
 ## Login: notas da plataforma
 
 - `getUserKey` não troca a chave de API a cada chamada (testado em 2026-12-17 com um subusuário, #19): o login não invalida a `BSJ_API_KEY`. A conta principal não foi testada; prefira subusuários.
+- **Login validado contra a plataforma real** (2026-12-17, depois da #38, com o login ligado por padrão): servidor local em HS256 com `AUTH_TOKEN_TTL_SECS=900` e um subusuário de teste sem câmeras, mantido no painel para testes futuros.
+
+  | Teste | Resultado |
+  |---|---|
+  | Login com usuário e senha do subusuário | `200`, token de acesso de 900 s e de renovação de 604800 s |
+  | Renovação com o token de renovação | `200`, novo token de acesso de 900 s |
+  | `GET /devices` com o token de acesso | `200 []` (usuário sem câmeras, #36) |
+  | `GET /devices` com o token de renovação | `401 unauthorized` |
+  | Renovação com o token de acesso | `401 unauthorized` |
+  | Câmera, alertas e vídeo de uma câmera fora da lista | `404 not_found` |
+  | `GET /alarms` | `200`, lista vazia |
+  | Login com usuário inexistente | `401 invalid_credentials` |
+
+  Falta repetir com uma câmera atribuída ao subusuário, quando a EH80 tiver chip.
 
 ## Permissões: quais câmeras o usuário vê
 

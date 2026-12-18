@@ -56,6 +56,8 @@ A chave é gerada na plataforma, com conta principal: *Monitor > Account > Edit 
 - `getChildVehicle` para um subusuário **ativo sem câmeras** responde `{"code":200,"msg":"No Data","data":[]}`.
 - Depois da exclusão, `getChildVehicle`, `getOne` e `getUserDevice` com o ID dele respondem HTTP 200 com `{"code":401,"msg":"No permission operate user"}`.
 - **`GET /user/getOne` devolve a senha do subusuário em texto puro** (campo `password`). Quem tem a chave da conta lê a senha de todos os subusuários. Nunca registre essa resposta em log.
+- `GET /user/getCurrentUser` também traz um campo `password`, agora da conta dona da chave. Mesmo cuidado.
+- Trocar o *Account* de uma câmera para um subusuário (painel, edição da câmera, que também pede o grupo do novo dono) faz o `getChildVehicle` do subusuário listar a câmera, e o da conta principal continua listando (testado em 2026-12-17).
 
 **A chave dá controle total** sobre usuários, organizações e dispositivos da conta. Nunca a coloque no repositório. Use a variável de ambiente `BSJ_API_KEY`.
 

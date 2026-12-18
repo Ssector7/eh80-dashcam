@@ -129,7 +129,17 @@ A validação não depende do login: qualquer sistema que assine tokens com a ch
   | `GET /alarms` | `200`, lista vazia |
   | Login com usuário inexistente | `401 invalid_credentials` |
 
-  Falta repetir com uma câmera atribuída ao subusuário, quando a EH80 tiver chip.
+  Depois, com a EH80 online e atribuída ao subusuário no painel (campo *Account* da câmera):
+
+  | Teste | Resultado |
+  |---|---|
+  | `GET /devices` | `200`, 1 câmera |
+  | `GET /devices/{id}` | `200`, estado `parked`, posição GNSS, velocidade, rumo, altitude, hora da câmera e sinal |
+  | `GET /devices/{id}/alarms` e `?active=true` | `200`, vazio (nenhum alarme nas últimas 24 h) |
+  | `GET /alarms` | `200`, vazio; antes, `429 quota_exceeded` com `Retry-After`, porque a cota de 3 por minuto já tinha sido gasta pelos testes |
+  | `GET /devices/{id}/video` | `200`, com `device_id`, `token`, `expires_in_secs`, `max_session_secs` (300) e `codetype` |
+
+  A conta principal continua vendo a câmera em `getChildVehicle`. A reprodução do vídeo e os comandos (`wake`, `snapshot`) não foram testados.
 
 ## Permissões: quais câmeras o usuário vê
 
@@ -313,6 +323,6 @@ As chaves (`BSJ_API_KEY`, chaves do JWT) ficam em variáveis de ambiente do serv
 - Sem revogação de um token específico: um usuário excluído perde o acesso quando o token de acesso expira, e a troca de senha não é detectada (ver *Revogação*). Use `AUTH_TOKEN_TTL_SECS` curto.
 - Tokens de outro emissor não têm renovação aqui; só o corte global e a validade deles valem.
 - A plataforma do fornecedor não emite tokens para terceiros: o app depende do login deste servidor, com as credenciais da BSJ (#11).
-- **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Comandos (`wake`, `snapshot`) e o token de vídeo ainda não foram testados com a câmera, que está offline sem chip.
-- **Alertas:** validados contra a plataforma real só no caso vazio (a câmera está offline, sem chip): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.
+- **Validado contra a plataforma real** (2026-12-12) nas rotas de leitura: as câmeras do usuário vêm de `getChildVehicle` e `GET /devices` devolve a câmera cadastrada. Em 2026-12-17, com a câmera online, o estado e o token de vídeo também responderam certo (ver *Login: notas da plataforma*). Os comandos (`wake`, `snapshot`) e a reprodução do vídeo ainda não foram testados.
+- **Alertas:** validados contra a plataforma real só no caso vazio (nenhum alarme no período, inclusive com a câmera online em 2026-12-17): `getAlarmType`, `getAlarmInfo` e `recentlyAdasList` responderam sem erro de formato. Os campos de um alarme real vêm da documentação e dos testes com respostas simuladas.
 - O cache, o contador de alertas e a cota por usuário ficam na memória do processo: reiniciar o servidor zera os três.
